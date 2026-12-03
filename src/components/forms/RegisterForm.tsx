@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import type { ActionState } from "../../types";
 import { REGISTER_ENDPOINT } from "../../serverApplication/utils/constants";
 
@@ -10,20 +10,43 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
     const [password, setPassword] = useState<string>('');
     const [passwordRepeat, setPasswordRepeat] = useState<string>('');
     const [response, setResponse] = useState<ActionState>({message: '', success: false});
+    const [isSubmitting, setIsSubmitting] = useState<boolean>(false);           // Drives the disabled button
+    const submitting = useRef<boolean>(false);                                  // Synchronous guard against double submits
 
     async function register(): Promise<void> {
-        const response = await fetch(REGISTER_ENDPOINT, {
-            method: 'post',
-            headers: {'Content-Type':'application/json'},
-            body: JSON.stringify({ username, password, passwordRepeat })
-        });
+        if (submitting.current) {
+            return;                 // A request is already in flight; a ref updates immediately, unlike state
+        }
 
-        const data: ActionState = await response.json();
-        setResponse(data);
-        if (data.success) {
-            setUsername('');
-            setPassword('');
-            setPasswordRepeat('');
+        submitting.current = true;
+        setIsSubmitting(true);
+        try {
+            const response = await fetch(REGISTER_ENDPOINT, {
+                method: 'post',
+                headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({ username, password, passwordRepeat })
+            });
+
+            // response.json() throws if the server answered with something other than JSON (e.g., an HTML page from a redirect).
+            const data: { success?: unknown, message?: unknown } | null = await response.json();
+
+            const result: ActionState = {
+                success: response.ok && data?.success === true,
+                message: typeof data?.message === "string" ? data.message : "Registration failed. Please try again."
+            };
+
+            setResponse(result);
+            if (result.success) {
+                setUsername('');
+                setPassword('');
+                setPasswordRepeat('');
+            }
+        } catch (error) {
+            console.log(error);
+            setResponse({ success: false, message: "Could not reach the server. Check your connection and try again." });
+        } finally {
+            submitting.current = false;         // Always release the guard, whatever happened
+            setIsSubmitting(false);
         }
     }
 
@@ -63,7 +86,7 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
                 className="app-button" 
                 type="button"
                 onClick={register} 
-                disabled={username.length < 1 || password.length < 1 || passwordRepeat.length < 1}
+                disabled={isSubmitting || username.length < 1 || password.length < 1 || passwordRepeat.length < 1}
             > 
                 Register
             </button>

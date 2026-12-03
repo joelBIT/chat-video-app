@@ -56,6 +56,6 @@ export const ROOMS_URL = "/rooms";
 
 export const ALLOWED_AVATARS = ["mario.png", "wario.png", "mushroom.png"];
 
-const BASE_URL = "https://chat-application.joel-rollny.eu:8181/";
-const BASE_URL_DEVELOPMENT = 'https://localhost:8181/';
-export const REGISTER_ENDPOINT = process.env.NODE_ENV === "development" ? `${BASE_URL_DEVELOPMENT}register` : `${BASE_URL}register`;
+// Relative on purpose: the page and the API are served by the same Express server, so the request always goes to the
+// origin (host and port) the page was loaded from, in development and in production, and no CORS configuration is needed.
+export const REGISTER_ENDPOINT = "/register";
