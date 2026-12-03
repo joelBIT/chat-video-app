@@ -212,7 +212,12 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     function initiateCall(callerUsername: string, calleeUsername: string, video: boolean): void {
         setRemoteUsername(calleeUsername);
         setIsCalling(true);
-        call(callerUsername, calleeUsername, video);
+
+        call(callerUsername, calleeUsername, video).catch((error: unknown) => {
+            console.log(error);             // call() has already released the media devices
+            setIsCalling(false);
+            setRemoteUsername('');
+        });
     }
 
     /**

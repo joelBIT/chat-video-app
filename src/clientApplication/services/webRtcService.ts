@@ -1,5 +1,5 @@
 import { multiplexSockets } from "../../socket-client";
-import { NAMESPACE_ID_DM, NEW_ANSWER, NEW_OFFER, SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER } from "../../serverApplication/utils/constants";
+import { NAMESPACE_ID_DM, NEW_ANSWER, NEW_OFFER, NEW_OFFER_CANCELLED, SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER } from "../../serverApplication/utils/constants";
 import type { Offer } from "../../types";
 
 /**
@@ -68,7 +68,7 @@ function fetchUserMedia(video: boolean): Promise<void> {
             resolve();          // User approved
         } catch (error) {
             console.log(error);
-            reject();           // User did not approve
+            reject(error);          // User did not approve
         }
     });
 }
@@ -138,7 +138,8 @@ function createPeerConnection(username: string, offer?: Offer): Promise<void> {
 
             resolve();
         } catch (error) {
-            reject();
+            console.log(error);
+            reject(error);
         }
     });
 }
@@ -182,23 +183,39 @@ export async function answerOffer(offer: Offer): Promise<void> {
 }
 
 /**
- * Initiate a video or audio (video = false) call to a remote user.
+ * Initiate a video or audio (video = false) call to a remote user. Throws if the call could not be started (for example when the
+ * user denies access to the microphone/camera). Everything that was set up is released before the error is rethrown.
  */
-export async function call(fromUsername: string, toUsername: string, video: boolean) {
-    await fetchUserMedia(video);
+export async function call(fromUsername: string, toUsername: string, video: boolean): Promise<void> {
+    let offerSent: boolean = false;
 
-    // peerConnection is all set with our STUN servers sent over
-    await createPeerConnection(fromUsername);
-    
-    if (peerConnection) {
-        try {
-            const offer: RTCSessionDescriptionInit = await peerConnection.createOffer();
-            peerConnection.setLocalDescription(offer);
-            didIOffer = true;
-            multiplexSockets[NAMESPACE_ID_DM].emit(NEW_OFFER, toUsername, video, offer);            // Send offer to signalingServer
-        } catch (error) {
-            console.log(error);
+    try {
+        await fetchUserMedia(video);
+
+        // peerConnection is all set with our STUN servers sent over
+        await createPeerConnection(fromUsername);
+
+        const connection: RTCPeerConnection | null = peerConnection;
+        if (!connection) {
+            throw new Error("Could not create the peer connection.");
         }
+
+        const offer: RTCSessionDescriptionInit = await connection.createOffer();
+
+        // The offer must reach the server before the first ICE candidate does, so setLocalDescription (which starts
+        // candidate gathering) is awaited after the offer has been emitted, not before.
+        const localDescription: Promise<void> = connection.setLocalDescription(offer);
+        didIOffer = true;
+        multiplexSockets[NAMESPACE_ID_DM].emit(NEW_OFFER, toUsername, video, offer);            // Send offer to signalingServer
+        offerSent = true;
+
+        await localDescription;
+    } catch (error) {
+        closeVideoCall();               // Camera/mic off, peer connection closed, video elements hidden
+        if (offerSent) {
+            multiplexSockets[NAMESPACE_ID_DM].emit(NEW_OFFER_CANCELLED, toUsername);        // The server saved the offer: withdraw it
+        }
+        throw error;
     }
 }
 
