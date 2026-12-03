@@ -64,10 +64,12 @@ export function CreateRoomModal({ close }: { close: () => void }): ReactElement 
                     placeholder="Password" 
                     maxLength={20} 
                     minLength={1}
+                    type="password"
                     value={password}
                     disabled={!privateRoom}
                     onChange={event => setPassword(event.target.value)} 
                     className='password__input' 
+                    autoComplete="new-password"
                 />
             </section>
 

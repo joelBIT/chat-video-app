@@ -16,16 +16,17 @@ export function LoginForm({close}: {close: () => void}): ReactElement {
                 name="username"
                 value={username}
                 onChange={event => setUsername(event.target.value)} 
-                autoComplete="off"
+                autoComplete="username"
             />
 
             <input 
                 className="login-input" 
                 placeholder="Password" 
                 name="password"
+                type="password"
                 value={password}
                 onChange={event => setPassword(event.target.value)} 
-                autoComplete="off"
+                autoComplete="current-password"
             />
             
             <button 

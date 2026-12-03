@@ -38,9 +38,11 @@ export function RoomPasswordModal({ room, close }: { room: Room, close: () => vo
                     placeholder="Password"
                     maxLength={20}
                     minLength={1}
+                    type="password"
                     value={password}
                     onChange={event => setPassword(event.target.value)}
                     className='password__input'
+                    autoComplete="new-password"
                 />
             </section>
 

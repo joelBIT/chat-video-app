@@ -68,9 +68,10 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
                 className="register-input" 
                 placeholder="Password" 
                 name="password"
+                type="password"
                 value={password}
                 onChange={event => setPassword(event.target.value)} 
-                autoComplete="off"
+                autoComplete="new-password"
             />
 
             <input 
@@ -79,7 +80,7 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
                 name="passwordRepeat"
                 value={passwordRepeat}
                 onChange={event => setPasswordRepeat(event.target.value)} 
-                autoComplete="off"
+                autoComplete="new-password"
             />
             
             <button 
