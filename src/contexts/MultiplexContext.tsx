@@ -1,4 +1,4 @@
-import { createContext, useState, type ReactElement, type ReactNode } from "react";
+import { createContext, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { io, Socket } from "socket.io-client";
 import { multiplexSockets, session } from "../socket-client";
 import { useRoom } from "../hooks";
@@ -6,7 +6,7 @@ import { getSelectedRoom, isSelectedRoom, removeRoom, saveRoom } from "../client
 import { addUserToRoom, getUsersInSelectedRoom, removeUserFromRoom } from "../clientApplication/services/userService";
 import { saveConversationMessage, saveMessage } from "../clientApplication/services/messageService";
 import { isSelectedNamespace } from "../clientApplication/services/namespaceService";
-import { addAnswer, addNewIceCandidate, answerOffer, call, closeVideoCall } from "../clientApplication/services/webRtcService";
+import { addAnswer, addNewIceCandidate, answerOffer, call, closeVideoCall, ERROR_CALL_UNAVAILABLE } from "../clientApplication/services/webRtcService";
 import type { Message, Namespace, Offer, Room } from "../types";
 import { ANSWER_RESPONSE, CHAT_MESSAGE, DENY_CALL, END_CALL, NAMESPACE_ID_DM, NEW_OFFER_AWAITING, 
     NEW_OFFER_CANCELLED, PRIVATE_MESSAGE, RECEIVED_ICE_CANDIDATE_FROM_SERVER, ROOM_ID_NONE, 
@@ -14,6 +14,7 @@ import { ANSWER_RESPONSE, CHAT_MESSAGE, DENY_CALL, END_CALL, NAMESPACE_ID_DM, NE
 
 export interface MultiplexContextProvider {
     connectMultiplexSockets: (namespaces: Namespace[]) => void;
+    callError: string;                      // Shown to the user when a call could not be started or answered
     incomingCall: boolean;
     activeCall: boolean;
     isCalling: boolean;
@@ -39,7 +40,18 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     const [activeCall, setActiveCall] = useState<boolean>(false);
     const [offers, setOffers] = useState<Offer[]>([]);
     const [remoteUsername, setRemoteUsername] = useState<string>('');
+    const [callError, setCallError] = useState<string>('');
     const { setRoomParticipants, changeNamespace, changeSelectedRoom } = useRoom();
+
+    // The notice disappears by itself, so it is never stale when the user returns to the conversation later.
+    useEffect(() => {
+        if (!callError) {
+            return;
+        }
+
+        const timeout = setTimeout(() => setCallError(''), 6000);
+        return () => clearTimeout(timeout);
+    }, [callError]);
 
     /**
      * A multiplex socket is created for each namespace.
@@ -196,11 +208,17 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
             return;
         }
 
+        setCallError('');
         setIncomingCall(false);
         try {
             await answerOffer(offer);
         } catch (error) {
             console.log(error);             // answerOffer() has already released the media devices
+            setCallError(
+                error instanceof Error && error.message === ERROR_CALL_UNAVAILABLE
+                    ? ERROR_CALL_UNAVAILABLE
+                    : "Could not answer the call. Check that the browser may use your microphone and camera."
+            );
             denyCall();
             return;
         }
@@ -228,11 +246,13 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
      * The callee is remembered so the offer can be cancelled correctly even if the user selects another conversation while it rings.
      */
     function initiateCall(callerUsername: string, calleeUsername: string, video: boolean): void {
+        setCallError('');
         setRemoteUsername(calleeUsername);
         setIsCalling(true);
 
         call(callerUsername, calleeUsername, video).catch((error: unknown) => {
             console.log(error);             // call() has already released the media devices
+            setCallError("Could not start the call. Check that the browser may use your microphone and camera.");
             setIsCalling(false);
             setRemoteUsername('');
         });
@@ -276,6 +296,7 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
      * The user who created the offer (callerUsername) cancelled the offer before you answered the offer.
      */
     function onNewOfferCancelled(callerUsername: string): void {
+        setCallError(`${callerUsername} cancelled the call.`);
         const remainingOffers: Offer[] = offers.filter((offer: Offer) => offer.offererUserName !== callerUsername);
         setOffers([...remainingOffers]);
         setRemoteUsername('');
@@ -294,7 +315,8 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     /**
      * The remote user denied the call you initiated.
      */
-    function onDeniedCall(): void {
+    function onDeniedCall(calleeUsername: string): void {
+        setCallError(`${calleeUsername} declined the call.`);
         setOffers([]);
         setRemoteUsername('');
         closeVideoCall();
@@ -306,7 +328,7 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     }
 
     return (
-        <MultiplexContext.Provider value={{ incomingCall, activeCall, isCalling, remoteUsername, connectMultiplexSockets, disconnectMultiplexSockets, cancelOffer, answerCall, denyCall, initiateCall, hangup }}>
+        <MultiplexContext.Provider value={{ incomingCall, callError, activeCall, isCalling, remoteUsername, connectMultiplexSockets, disconnectMultiplexSockets, cancelOffer, answerCall, denyCall, initiateCall, hangup }}>
             { children }
         </MultiplexContext.Provider>
     );

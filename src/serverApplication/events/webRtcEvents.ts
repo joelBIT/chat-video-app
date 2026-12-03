@@ -78,7 +78,7 @@ export async function initializeWebRtcEvents(io: Server): Promise<void> {
 
             await deleteOffersByParticipant(offererUsername);
             const offerer: ChatUser = await findUserByUsername(offererUsername);
-            io.of(NAMESPACE_DM_ENDPOINT).to(offerer.id).emit(DENY_CALL);
+            io.of(NAMESPACE_DM_ENDPOINT).to(offerer.id).emit(DENY_CALL, username);
             await updateUserStatus(io, offererUsername, false);
         });
 

@@ -2,6 +2,8 @@ import { multiplexSockets } from "../../socket-client";
 import { NAMESPACE_ID_DM, NEW_ANSWER, NEW_OFFER, NEW_OFFER_CANCELLED, SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER } from "../../serverApplication/utils/constants";
 import type { Offer } from "../../types";
 
+export const ERROR_CALL_UNAVAILABLE = "The call is no longer available.";
+
 /**
  * The client will send a request to a STUN server on the Internet who will reply with the 
  * client's public address and whether or not the client is accessible behind the router's NAT.
@@ -179,7 +181,7 @@ export async function answerOffer(offer: Offer): Promise<void> {
         // (cancelled, denied, or answered elsewhere). Give up if the server never answers.
         const offerIceCandidates: RTCIceCandidateInit[] | null = await multiplexSockets[NAMESPACE_ID_DM].timeout(10000).emitWithAck(NEW_ANSWER, offer);
         if (!Array.isArray(offerIceCandidates)) {
-            throw new Error("The call is no longer available.");
+            throw new Error(ERROR_CALL_UNAVAILABLE);
         }
         await addIceCandidates(offerIceCandidates);
 
