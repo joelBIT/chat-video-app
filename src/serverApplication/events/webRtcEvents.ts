@@ -87,16 +87,23 @@ export async function initializeWebRtcEvents(io: Server): Promise<void> {
                 return;
             }
 
+            // The ack carries the caller's ICE candidates (an array, possibly empty) on success, and null when the answer was not accepted.
             const { offererUserName, answer: sentAnswer } = (sentOffer ?? {}) as Partial<Offer>;
             const answer = toSessionDescription(sentAnswer, "answer");
             if (typeof offererUserName !== "string" || !answer) {
-                return ackFunction([]);
+                return ackFunction(null);
             }
 
             // Only the callee of this offer can answer it, and only once.
-            const previous: Offer | null = await saveAnswer(offererUserName, username, answer);
+            let previous: Offer | null = null;
+            try {
+                previous = await saveAnswer(offererUserName, username, answer);
+            } catch (error) {
+                console.log(error);
+            }
+
             if (!previous) {
-                return ackFunction([]);
+                return ackFunction(null);           // The offer was cancelled, denied, already answered, or never existed
             }
 
             // The callee gets the caller's candidates collected so far...

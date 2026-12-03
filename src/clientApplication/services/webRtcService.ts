@@ -175,8 +175,12 @@ export async function answerOffer(offer: Offer): Promise<void> {
         offer.answer = answer;                    // Add the answer to the offer so the server knows which offer this is related to
 
         // Emit the answer to the signaling server, so it can emit to CLIENT1
-        // Expect a response from the server with the already existing ICE candidates. Give up if the server never answers.
-        const offerIceCandidates = await multiplexSockets[NAMESPACE_ID_DM].timeout(10000).emitWithAck(NEW_ANSWER, offer);
+        // The server replies with the already existing ICE candidates, or with null if the offer no longer exists
+        // (cancelled, denied, or answered elsewhere). Give up if the server never answers.
+        const offerIceCandidates: RTCIceCandidateInit[] | null = await multiplexSockets[NAMESPACE_ID_DM].timeout(10000).emitWithAck(NEW_ANSWER, offer);
+        if (!Array.isArray(offerIceCandidates)) {
+            throw new Error("The call is no longer available.");
+        }
         await addIceCandidates(offerIceCandidates);
 
         const localVideoEl: HTMLVideoElement | null = document.querySelector('#local-video');
