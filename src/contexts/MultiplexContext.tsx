@@ -21,7 +21,7 @@ export interface MultiplexContextProvider {
     answerCall: () => Promise<void>;
     denyCall: () => void;
     hangup: (username: string) => void;
-    cancelOffer: (remoteUsername: string) => void;
+    cancelOffer: () => void;
     initiateCall: (callerUsername: string, remoteUsername: string, video: boolean) => void;
     disconnectMultiplexSockets: () => void;
 }
@@ -206,11 +206,13 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     }
 
     /**
-     * Initiate a WebRTC call by creating and sending an offer to remoteUsername. The WebRTC call can either be a video call or an audio call.
+     * Initiate a WebRTC call by creating and sending an offer to calleeUsername. The WebRTC call can either be a video call or an audio call.
+     * The callee is remembered so the offer can be cancelled correctly even if the user selects another conversation while it rings.
      */
-    function initiateCall(callerUsername: string, remoteUsername: string, video: boolean): void {
+    function initiateCall(callerUsername: string, calleeUsername: string, video: boolean): void {
+        setRemoteUsername(calleeUsername);
         setIsCalling(true);
-        call(callerUsername, remoteUsername, video);
+        call(callerUsername, calleeUsername, video);
     }
 
     /**
@@ -227,13 +229,14 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     }
 
     /**
-     * Withdraw the call offer you initiated.
+     * Withdraw the call offer you initiated. The offer is cancelled for the user who was called, not for the selected conversation.
      */
-    function cancelOffer(remoteUsername: string): void {
+    function cancelOffer(): void {
+        const callee: string = remoteUsername;
         closeVideoCall();
         setIsCalling(false);
         setOffers([]);
-        multiplexSockets[NAMESPACE_ID_DM].emit(NEW_OFFER_CANCELLED, remoteUsername);
+        multiplexSockets[NAMESPACE_ID_DM].emit(NEW_OFFER_CANCELLED, callee);
         setRemoteUsername('');
     }
 

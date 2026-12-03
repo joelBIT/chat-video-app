@@ -14,7 +14,7 @@ export function ConversationChat(): ReactElement {
     const localVideoRef = useRef<HTMLVideoElement>(null);
     const remoteVideoRef = useRef<HTMLVideoElement>(null);
     const { selectedRoom, sendMessage } = useRoom();
-    const { activeCall, isCalling, hangup, cancelOffer } = useMultiplex();
+    const { activeCall, isCalling, remoteUsername, hangup, cancelOffer } = useMultiplex();
     const { user } = useUser();
 
     /**
@@ -48,14 +48,14 @@ export function ConversationChat(): ReactElement {
             {
                 activeCall ?
                     <section className="call-text__section">
-                        <p className="call__text"> In a call with {selectedRoom.name} </p>
+                        <p className="call__text"> In a call with {remoteUsername} </p>
                         <button className="app-button" onClick={() => hangup(user.username)}> Hangup </button> 
                     </section>
                 :
                 isCalling ?
                     <section className="call-text__section">
-                        <p className="call__text"> Calling {selectedRoom.name}... </p>
-                        <button className="app-button" onClick={() => cancelOffer(selectedRoom.name)}> Hangup </button> 
+                        <p className="call__text"> Calling {remoteUsername}... </p>
+                        <button className="app-button" onClick={() => cancelOffer()}> Hangup </button> 
                     </section>
                 :
                 <></>

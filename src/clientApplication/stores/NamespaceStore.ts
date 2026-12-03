@@ -56,10 +56,6 @@ class InMemoryNamespaceStore {
         return this.selectedRoomId;
     }
 
-    getSelectedRoom(): Room | undefined {
-        return this.getSelectedNamespace()?.rooms.find((room: Room) => room.id === this.selectedRoomId);
-    }
-
     setSelectedRoomId(roomID: string): void {
         this.lastVisited.set(roomID, Date.now());       // Keep track of the user's most recent visit to the room
         this.selectedRoomId = roomID;
