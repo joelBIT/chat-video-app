@@ -155,19 +155,28 @@ export function addNewIceCandidate(iceCandidate: RTCIceCandidateInit): void {
     }
 }
 
+/**
+ * Answer an incoming offer. Throws if the call could not be set up (for example when the user denies access to the
+ * microphone/camera). Everything that was set up is released before the error is rethrown.
+ */
 export async function answerOffer(offer: Offer): Promise<void> {
-    await fetchUserMedia(offer.video);                     // Block the application until the user approves
-    await createPeerConnection(offer.answererUserName, offer);
+    try {
+        await fetchUserMedia(offer.video);                     // Block the application until the user approves
+        await createPeerConnection(offer.answererUserName, offer);
 
-    if (peerConnection) {
-        const answer: RTCSessionDescriptionInit = await peerConnection.createAnswer({});
-        await peerConnection.setLocalDescription(answer);           // This is CLIENT2, and CLIENT2 uses the answer as the localDesc
+        const connection: RTCPeerConnection | null = peerConnection;
+        if (!connection) {
+            throw new Error("Could not create the peer connection.");
+        }
+
+        const answer: RTCSessionDescriptionInit = await connection.createAnswer({});
+        await connection.setLocalDescription(answer);           // This is CLIENT2, and CLIENT2 uses the answer as the localDesc
 
         offer.answer = answer;                    // Add the answer to the offer so the server knows which offer this is related to
-        
+
         // Emit the answer to the signaling server, so it can emit to CLIENT1
-        // Expect a response from the server with the already existing ICE candidates
-        const offerIceCandidates = await multiplexSockets[NAMESPACE_ID_DM].emitWithAck(NEW_ANSWER, offer);
+        // Expect a response from the server with the already existing ICE candidates. Give up if the server never answers.
+        const offerIceCandidates = await multiplexSockets[NAMESPACE_ID_DM].timeout(10000).emitWithAck(NEW_ANSWER, offer);
         await addIceCandidates(offerIceCandidates);
 
         const localVideoEl: HTMLVideoElement | null = document.querySelector('#local-video');
@@ -179,6 +188,9 @@ export async function answerOffer(offer: Offer): Promise<void> {
         if (remoteVideoEl) {
             remoteVideoEl.srcObject = remoteStream;
         }
+    } catch (error) {
+        closeVideoCall();               // Camera/mic off, peer connection closed, video elements hidden
+        throw error;
     }
 }
 

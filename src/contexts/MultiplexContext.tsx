@@ -187,11 +187,25 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
 
     /**
      * Answer an offer (an invitation for a WebRTC call) by sending back an answer accepting the offer for a call.
+     * If the call cannot be set up (e.g., the user denies access to the microphone/camera) the offer is denied,
+     * so the caller does not keep ringing.
      */
     async function answerCall(): Promise<void> {
+        const offer: Offer | undefined = offers[0];
+        if (!offer) {
+            return;
+        }
+
         setIncomingCall(false);
-        await answerOffer(offers[0]);
-        setRemoteUsername(offers[0].offererUserName);
+        try {
+            await answerOffer(offer);
+        } catch (error) {
+            console.log(error);             // answerOffer() has already released the media devices
+            denyCall();
+            return;
+        }
+
+        setRemoteUsername(offer.offererUserName);
         setActiveCall(true);
         setOffers([]);
     }
@@ -200,9 +214,13 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
      * Deny an incoming call (i.e., a user chooses to not answer an incoming call). Inform the offerer (remote username) that the call was denied.
      */
     function denyCall(): void {
+        const offer: Offer | undefined = offers[0];
         setIncomingCall(false);
-        multiplexSockets[NAMESPACE_ID_DM].emit(DENY_CALL, offers[0].offererUserName);
         setOffers([]);
+        setRemoteUsername('');
+        if (offer) {
+            multiplexSockets[NAMESPACE_ID_DM].emit(DENY_CALL, offer.offererUserName);
+        }
     }
 
     /**
