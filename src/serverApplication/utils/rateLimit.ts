@@ -1,23 +1,148 @@
-const MAX_FAILURES = 5;
-const WINDOW_MS = 60_000;
-const failures = new Map<string, { count: number, resetAt: number }>();
+type Entry = { count: number, resetAt: number };
 
-export function isLockedOut(key: string): boolean {
-    const entry = failures.get(key);
-    if (!entry || entry.resetAt < Date.now()) {
-        failures.delete(key);
-        return false;
+/**
+ * A fixed-window counter per key, kept in memory (this server runs as one process). Expired entries are purged regularly,
+ * so the map cannot grow forever.
+ */
+function createRateLimiter(maxHits: number, windowMs: number) {
+    const entries = new Map<string, Entry>();
+
+    setInterval(() => {
+        const now = Date.now();
+        for (const [key, entry] of entries) {
+            if (entry.resetAt < now) {
+                entries.delete(key);
+            }
+        }
+    }, windowMs).unref();               // Does not keep the process alive
+
+    function current(key: string): Entry | undefined {
+        const entry = entries.get(key);
+        if (entry && entry.resetAt < Date.now()) {
+            entries.delete(key);
+            return undefined;
+        }
+        return entry;
     }
-    return entry.count >= MAX_FAILURES;
+
+    return {
+        isLimited(key: string): boolean {
+            return (current(key)?.count ?? 0) >= maxHits;
+        },
+        hit(key: string): void {
+            const entry = current(key);
+            if (entry) {
+                entry.count++;
+            } else {
+                entries.set(key, { count: 1, resetAt: Date.now() + windowMs });
+            }
+        },
+        forgive(key: string): void {            // Takes back one hit
+            const entry = current(key);
+            if (entry && --entry.count <= 0) {
+                entries.delete(key);
+            }
+        },
+        reset(key: string): void {
+            entries.delete(key);
+        }
+    };
 }
 
+/**
+ * The address a request comes from, used as a rate limit key. IPv4-mapped IPv6 addresses become plain IPv4. A whole IPv6 /64 counts
+ * as one client, because a single customer normally owns a whole /64 and could otherwise rotate addresses to get a fresh budget.
+ */
+export function clientKey(address: string | undefined): string {
+    if (!address) {
+        return "unknown";
+    }
+
+    const ip = address.split("%")[0].toLowerCase();                     // Strip an IPv6 zone id
+    if (ip.startsWith("::ffff:") && ip.includes(".")) {
+        return ip.slice(7);
+    }
+    if (!ip.includes(":")) {
+        return ip;                                                       // IPv4
+    }
+
+    const [head, tail] = ip.split("::");
+    const headGroups: string[] = head ? head.split(":") : [];
+    const tailGroups: string[] = tail ? tail.split(":") : [];
+    const groups: string[] = ip.includes("::")
+        ? [...headGroups, ...Array<string>(Math.max(0, 8 - headGroups.length - tailGroups.length)).fill("0"), ...tailGroups]
+        : headGroups;
+
+    return `${groups.slice(0, 4).map((group: string) => group.padStart(4, "0")).join(":")}::/64`;
+}
+
+
+
+/******************
+* Room passwords  *
+******************/
+
 // Limits failed password attempts per user.
+const roomPasswordLimiter = createRateLimiter(5, 60_000);
+
+export function isLockedOut(key: string): boolean {
+    return roomPasswordLimiter.isLimited(key);
+}
 
 export function registerFailure(key: string): void {
-    const entry = failures.get(key);
-    if (!entry || entry.resetAt < Date.now()) {
-        failures.set(key, { count: 1, resetAt: Date.now() + WINDOW_MS });
-    } else {
-        entry.count++;
-    }
+    roomPasswordLimiter.hit(key);
+}
+
+
+
+/********
+* Login *
+********/
+
+// Two budgets. The address budget stops one address from trying many usernames (password spraying). The address + username budget
+// stops one address from guessing one account. Neither locks an account for everybody: a lockout per username alone would let an
+// attacker lock a victim out by failing on purpose. Here an attacker can only lock out their own address.
+const loginAddressLimiter = createRateLimiter(20, 10 * 60_000);
+const loginAccountLimiter = createRateLimiter(5, 15 * 60_000);
+
+export function isLoginBlocked(ip: string, username: string): boolean {
+    return loginAddressLimiter.isLimited(ip) || loginAccountLimiter.isLimited(`${ip}|${username}`);
+}
+
+/**
+ * Counts an attempt. Call this BEFORE the password is checked: checking is slow, so parallel attempts would otherwise all
+ * pass the limit before the first failure is recorded.
+ */
+export function recordLoginAttempt(ip: string, username: string): void {
+    loginAddressLimiter.hit(ip);
+    loginAccountLimiter.hit(`${ip}|${username}`);
+}
+
+/**
+ * A correct password gives the budget back.
+ */
+export function recordLoginSuccess(ip: string, username: string): void {
+    loginAddressLimiter.forgive(ip);
+    loginAccountLimiter.reset(`${ip}|${username}`);
+}
+
+
+
+/*************
+* Registration *
+*************/
+
+const registerAttemptLimiter = createRateLimiter(15, 15 * 60_000);         // Every request, whatever the outcome
+const registrationLimiter = createRateLimiter(5, 60 * 60_000);             // Accounts actually created
+
+export function isRegisterBlocked(ip: string): boolean {
+    return registerAttemptLimiter.isLimited(ip) || registrationLimiter.isLimited(ip);
+}
+
+export function recordRegisterAttempt(ip: string): void {
+    registerAttemptLimiter.hit(ip);
+}
+
+export function recordRegistration(ip: string): void {
+    registrationLimiter.hit(ip);
 }

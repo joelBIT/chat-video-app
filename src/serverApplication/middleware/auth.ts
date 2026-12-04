@@ -8,6 +8,10 @@ import { findUserById, findUserByUsername } from "../dao/userDAO";
 import type { ChatUser } from "../../types";
 import { NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, SESSION_REPLACED } from "../utils/constants";
 import { limitEvents } from "../utils/safeSocket";
+import { clientKey, isLoginBlocked, isRegisterBlocked, recordLoginAttempt, recordLoginSuccess, recordRegisterAttempt } from "../utils/rateLimit";
+
+const MAX_USERNAME_LENGTH = 64;         // Far above the real limit (10): this only bounds what is hashed and stored as a rate limit key
+const MAX_PASSWORD_LENGTH = 256;
 
 /**
  * Every custom namespace requires the signed token that the server sent to the client after a successful login.
@@ -46,14 +50,25 @@ export function login(io: Server): void {
         limitEvents(socket, 10);
 
         const { username, password } = socket.handshake.auth ?? {};
-        if (typeof username !== "string" || typeof password !== "string" || !username || !password) {
+        if (typeof username !== "string" || typeof password !== "string" || !username || !password
+            || username.length > MAX_USERNAME_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
             return next(new Error("Invalid credentials."));
         }
+
+        const ip: string = clientKey(socket.handshake.address);
+        if (isLoginBlocked(ip, username)) {
+            return next(new Error("Too many sign-in attempts. Try again in a few minutes."));
+        }
+
+        // Counted before the password is checked, so parallel attempts cannot all slip in before the first failure is recorded.
+        recordLoginAttempt(ip, username);
 
         const isValidCredentials: boolean = await isCorrectPassword(username, password);
         if (!isValidCredentials) {
             return next(new Error("Invalid credentials."));
         }
+
+        recordLoginSuccess(ip, username);       // A correct password gives the budget back
 
         try {
             const user: ChatUser = await findUserByUsername(username);
@@ -86,5 +101,18 @@ export function checkBody(req: express.Request, _res: express.Response, next: ex
         return next(new AppError("Username and password must be supplied.", 400));
     }
 
+    next();
+}
+
+/**
+ * Limits registration requests per client address, before anything is hashed or stored.
+ */
+export function throttleRegister(req: express.Request, _res: express.Response, next: express.NextFunction): void {
+    const ip: string = clientKey(req.ip);
+    if (isRegisterBlocked(ip)) {
+        return next(new AppError("Too many registration attempts. Try again later.", 429));
+    }
+
+    recordRegisterAttempt(ip);
     next();
 }
