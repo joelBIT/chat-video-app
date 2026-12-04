@@ -46,7 +46,7 @@ export function AnswerCallModal({ answerCall, denyCall }: { answerCall: () => vo
     }
 
     return (
-        <dialog id="answerCallModal" ref={dialogRef}>
+        <dialog id="answerCallModal" ref={dialogRef} onCancel={() => denyCall()}>
             <h1 className='answerCallModal__title'> Incoming call from {remoteUsername} </h1>
 
             <section className='answerCallModal__buttons'>

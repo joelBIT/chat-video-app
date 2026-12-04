@@ -36,7 +36,7 @@ export function CreateRoomModal({ close }: { close: () => void }): ReactElement 
     }
 
     return (
-        <dialog id="createRoomModal" ref={dialogRef}>
+        <dialog id="createRoomModal" ref={dialogRef} onCancel={close}>
             <section className='create-room__header'>
                 <h1 className='createRoomModal__title'> Create Room </h1>
 

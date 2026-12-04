@@ -30,7 +30,7 @@ export function RoomPasswordModal({ room, close }: { room: Room, close: () => vo
     }
 
     return (
-        <dialog id="roomPasswordModal" ref={dialogRef}>
+        <dialog id="roomPasswordModal" ref={dialogRef} onCancel={close}>
             <section className='password-room__header'>
                 <h1 className='roomPasswordModal__title'> Enter password for room <i className="room-name">{room.name}</i> </h1>
 
