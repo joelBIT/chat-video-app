@@ -56,6 +56,8 @@ export const ROOMS_URL = "/rooms";
 
 export const ALLOWED_AVATARS = ["mario.png", "wario.png", "mushroom.png"];
 
+export const SESSION_REPLACED = 'session-replaced';
+
 // Relative on purpose: the page and the API are served by the same Express server, so the request always goes to the
 // origin (host and port) the page was loaded from, in development and in production, and no CORS configuration is needed.
 export const REGISTER_ENDPOINT = "/register";

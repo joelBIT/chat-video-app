@@ -4,9 +4,9 @@ import type { ISocket } from "../interfaces";
 import { AppError } from "../errors/AppError";
 import { isCorrectPassword } from "../services/userService";
 import { verifyToken } from "../utils/sessionToken";
-import { findUserById, findUserByUsername, updateOnlineStatus } from "../dao/userDAO";
+import { findUserById, findUserByUsername } from "../dao/userDAO";
 import type { ChatUser } from "../../types";
-import { NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT } from "../utils/constants";
+import { NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, SESSION_REPLACED } from "../utils/constants";
 import { limitEvents } from "../utils/safeSocket";
 
 /**
@@ -35,7 +35,9 @@ export function authenticateNamespaces(io: Server): void {
 }
 
 /**
- * Check if password matches username. Return an error if that is not the case. Connected usernames must be unique.
+ * Check if password matches username. Return an error if that is not the case. A user has one live session: signing in again
+ * replaces the previous one. Whether a user is already connected is decided by the sockets that exist (the room named after the
+ * user ID), never by a database flag that a crash or a dropped connection can leave behind.
  * The Socket instance is not actually connected when the middleware gets executed, which means that no disconnect event will be emitted 
  * if the connection eventually fails.
  */
@@ -55,12 +57,17 @@ export function login(io: Server): void {
 
         try {
             const user: ChatUser = await findUserByUsername(username);
-            if (user.online) {
-                return next(new Error(`${user.username} is already online.`));
-            }
+            const previousSockets = await io.in(user.id).fetchSockets();
 
             socket.userID = user.id;                    // Set permanent user ID on the socket (since socket IDs change every connection)
-            await updateOnlineStatus(username, true);
+            socket.username = user.username;
+            socket.join(user.id);                       // Joined BEFORE the old sockets are closed, so their disconnect handlers see that the user is still online
+
+            previousSockets.forEach((previous) => {
+                previous.emit(SESSION_REPLACED);
+                previous.disconnect();                  // Not disconnect(true): that would close the whole shared connection and make the old client reconnect
+            });
+
             return next();
         } catch (error) {
             console.log(error);

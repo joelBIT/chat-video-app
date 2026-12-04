@@ -10,26 +10,23 @@ import { safeOn } from "../utils/safeSocket";
 
 /**
  * Initializes events for the main namespace ('/') only. The connected client receives data via the "namespaces" event. This data consists of
- * getDataForUser (all namespaces containing existing rooms, message history, and room members), getUserByID (the connected user itself), and
+ * getDataForUser (all namespaces containing existing rooms, message history, and room members), findUserByID (the connected user itself), and
  * getAllUsers (all application users and their metadata).
  */
 export async function initializeMainNamespaceEvents(io: Server): Promise<void> {
     await setAllUsersAsOffline();
 
-    io.on("connection", async (socket: ISocket)  => {
+    io.on("connection", (socket: ISocket) => {
         console.log(`connected ${socket.id}`);
-        const userID: string | undefined = socket.userID as string;
-
-        try {
-            const user: ChatUser = await findUserById(userID);
-            const users: ChatUser[] = await getAllUsers();
-            const namespaces: Namespace[] = await getDataForUser(user.id);
-            socket.emit(NAMESPACES, namespaces, user, users, issueToken(user.id));      // Send back data to the connected client
-            io.except(socket.id).emit(USER_CONNECTED, user);                            // Inform other clients that the user is online
-        } catch (error) {
-            console.log(error);
+        const userID: string | undefined = socket.userID;
+        const username: string | undefined = socket.username;
+        if (!userID || !username) {
+            socket.disconnect(true);
+            return;
         }
 
+        // Both listeners are registered synchronously, before any await. A client that drops while its data is being loaded
+        // must still be marked offline.
         safeOn(socket, USER_UPDATED, async (updatedUser: unknown, ackCallback: unknown) => {
             if (typeof ackCallback !== "function") {
                 return;
@@ -52,17 +49,47 @@ export async function initializeMainNamespaceEvents(io: Server): Promise<void> {
 
         safeOn(socket, "disconnect", async reason => {
             console.log(`disconnect ${userID} due to ${reason}`);
-            
-            if (userID) {
-                try {
-                    const user: ChatUser = await findUserById(userID);
-                    await updateOnlineStatus(user.username, false);
-                    user.online = false;
-                    io.emit(USER_DISCONNECTED, user);
-                } catch (error) {
-                    console.log(error);
-                }
+
+            // The user is only offline when no other socket of the user is left. A newer session may already have replaced this one.
+            if ((await io.in(userID).fetchSockets()).length > 0) {
+                return;
+            }
+
+            try {
+                const user: ChatUser = await findUserById(userID);
+                await updateOnlineStatus(user.username, false);
+                user.online = false;
+                io.emit(USER_DISCONNECTED, user);
+            } catch (error) {
+                console.log(error);
             }
         });
+
+        void sendInitialData(io, socket, userID, username);
     });
+}
+
+/**
+ * Marks the user as online and sends the connected client its data. The user is marked online here, once the connection exists, and
+ * not in the login middleware.
+ */
+async function sendInitialData(io: Server, socket: ISocket, userID: string, username: string): Promise<void> {
+    try {
+        await updateOnlineStatus(username, true);
+        if (!socket.connected) {
+            return;                 // Dropped meanwhile; the disconnect handler has already run (or will run) and marks the user offline
+        }
+
+        const user: ChatUser = await findUserById(userID);
+        const users: ChatUser[] = await getAllUsers();
+        const namespaces: Namespace[] = await getDataForUser(user.id);
+        if (!socket.connected) {
+            return;
+        }
+
+        socket.emit(NAMESPACES, namespaces, user, users, issueToken(user.id));      // Send back data to the connected client
+        io.except(socket.id).emit(USER_CONNECTED, user);                            // Inform other clients that the user is online
+    } catch (error) {
+        console.log(error);
+    }
 }
