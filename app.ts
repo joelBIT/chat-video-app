@@ -65,11 +65,18 @@ const io = new Server(expressServer, {
 
 login(io);
 authenticateNamespaces(io);
-initializeMainNamespaceEvents(io);
-initializeCommonEvents(io);
-initializeHomeEvents(io);
-initializeDmEvents(io);
-initializeGamesEvents(io);
-initializeWebRtcEvents(io);
+
+/**
+ * Seeds the database and registers the socket event handlers. It needs the database connection, so server.js calls it once
+ * connected, and starts listening only after it has finished: no client can connect to a half-initialized server.
+ */
+export async function initializeApplication(): Promise<void> {
+    await initializeMainNamespaceEvents(io);
+    await initializeCommonEvents(io);
+    await initializeHomeEvents(io);
+    await initializeDmEvents(io);
+    await initializeGamesEvents(io);
+    await initializeWebRtcEvents(io);
+}
 
 export default expressServer;

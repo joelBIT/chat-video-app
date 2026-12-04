@@ -20,7 +20,7 @@ const CUSTOM_NAMESPACES: { endpoint: string, id: number }[] = [
  * created, and the members added, since then.
  */
 export async function initializeCommonEvents(io: Server): Promise<void> {
-    const ready: Promise<void> = createDatabaseCollections();       // Seeds namespaces and common rooms; connections wait for it
+    await createDatabaseCollections();          // Seeds namespaces and common rooms; a failure stops the startup
 
     CUSTOM_NAMESPACES.forEach(({ endpoint, id }) => {
         io.of(endpoint).on("connection", async (socket: ISocket) => {
@@ -31,7 +31,6 @@ export async function initializeCommonEvents(io: Server): Promise<void> {
             }
 
             try {
-                await ready;
                 console.log(`connected username ${socket.username}`);
 
                 const rooms: Room[] = await getRoomsInNamespace(id);
@@ -50,6 +49,4 @@ export async function initializeCommonEvents(io: Server): Promise<void> {
             }
         });
     });
-
-    await ready;
 }

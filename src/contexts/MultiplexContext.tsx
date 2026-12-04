@@ -58,11 +58,9 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
      */
     function connectMultiplexSockets(namespaces: Namespace[]): void {
         if (multiplexSockets.length === 0) {
-            const socketList: Socket[] = [];
             namespaces.forEach((namespace: Namespace) => {
-                socketList.push(createMultiplexSocket(namespace));      // The list index corresponds to the namespace ID
+                multiplexSockets[namespace.id] = createMultiplexSocket(namespace);      // Indexed by namespace ID, not by list position
             });
-            multiplexSockets.push(...socketList);
         } else {
             multiplexSockets.forEach((socket: Socket) => {
                 socket.connect();

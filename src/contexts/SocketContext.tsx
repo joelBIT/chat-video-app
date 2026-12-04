@@ -6,7 +6,7 @@ import { addAllUsers, getSignedOutUser, getUsersInSelectedRoom, resetUsers, save
 import { addNamespaces } from "../clientApplication/services/namespaceService";
 import { resetNamespaces } from "../clientApplication/services/namespaceService";
 import type { ActionState, Namespace, ChatUser } from "../types";
-import { NAMESPACE_ID_HOME, NAMESPACES, ROOM_ID_NONE, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../serverApplication/utils/constants";
+import { NAMESPACE_ID_HOME, NAMESPACES, ROOM_ID_NONE, SERVER_ERROR, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../serverApplication/utils/constants";
 
 export interface SocketContextProvider {
     isConnected: boolean;
@@ -53,6 +53,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         socket.on(USER_DISCONNECTED, onUserDisconnected);
         socket.on(USER_UPDATED, onUserUpdated);
         socket.on("connect_error", onConnectError);
+        socket.on(SERVER_ERROR, onServerError)
         socket.on(SESSION_REPLACED, onSessionReplaced);
         socket.io.on("reconnect", onReconnect);     // Manager event
 
@@ -64,6 +65,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
             socket.off(USER_DISCONNECTED, onUserDisconnected);
             socket.off(USER_UPDATED, onUserUpdated);
             socket.off("connect_error", onConnectError);
+            socket.off(SERVER_ERROR, onServerError)
             socket.off(SESSION_REPLACED, onSessionReplaced);
             socket.io.off("reconnect", onReconnect);
         };
@@ -90,6 +92,14 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
      */
     function onConnectError(error: Error): void {
         setErrorMessage(error.message);
+    }
+
+    /**
+     * The server could not load the data of this user after the sign in. Clean up like a logout and show why.
+     */
+    function onServerError(message: string): void {
+        logout();
+        setErrorMessage(message);
     }
 
     /**

@@ -23,6 +23,8 @@ export const END_CALL = 'end-call';
 export const DENY_CALL = 'deny-call';
 export const RECEIVED_ICE_CANDIDATE_FROM_SERVER = 'receivedIceCandidateFromServer';
 export const SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER = 'sendIceCandidateToSignalingServer';
+export const SESSION_REPLACED = 'session-replaced';
+export const SERVER_ERROR = 'server-error';
 
 // Namespace IDs can only be these.
 export const NAMESPACE_ID_NONE = -1;        // ID -1 means no namespace is selected.
@@ -55,8 +57,6 @@ export const PROFILE_URL = "/profile";
 export const ROOMS_URL = "/rooms";
 
 export const ALLOWED_AVATARS = ["mario.png", "wario.png", "mushroom.png"];
-
-export const SESSION_REPLACED = 'session-replaced';
 
 // Relative on purpose: the page and the API are served by the same Express server, so the request always goes to the
 // origin (host and port) the page was loaded from, in development and in production, and no CORS configuration is needed.

@@ -8,48 +8,36 @@ import { addMessageHistoryToRooms } from "./roomService";
 
 /**
  * Send back namespaces with rooms, members and message history to a client when the client connects.
+ * The client expects all three namespaces, so a namespace that cannot be loaded fails the whole call instead of
+ * returning a shorter list. Problems with a single room or conversation only affect that one (they are logged).
  */
 export async function getDataForUser(userID: string): Promise<Namespace[]> {
-    const namespaces: Namespace[] = [];
+    const homeNamespace: Namespace = await findNamespaceById(NAMESPACE_ID_HOME);
+    homeNamespace.rooms = await addMessageHistoryToRooms(homeNamespace.rooms, userID);
 
-    try {
-        const homeNamespace: Namespace = await findNamespaceById(NAMESPACE_ID_HOME);
-        let roomsWithHistory = await addMessageHistoryToRooms(homeNamespace.rooms, userID);
-        homeNamespace.rooms = [];
-        homeNamespace.rooms.push(...roomsWithHistory);
-        namespaces.push(homeNamespace);
-        
-        const dmNamespace: Namespace = await findNamespaceById(NAMESPACE_ID_DM);
-        dmNamespace.rooms = [];         // In DM namespace a room is a conversation
+    const dmNamespace: Namespace = await findNamespaceById(NAMESPACE_ID_DM);
+    dmNamespace.rooms = [];         // In DM namespace a room is a conversation
 
-        const conversations: string[] = await getConversationsByUserID(userID).catch((error) => { console.log(error); return []; });
-        for (const otherUserID of conversations) {
-            try {
-                const user: ChatUser = await findUserById(otherUserID);
-                const messages: Message[] = await getPrivateConversation(userID, user.id);
-                dmNamespace.rooms.push({
-                    id: user.id,
-                    name: user.username,
-                    namespaceId: NAMESPACE_ID_DM,
-                    private: true,
-                    members: [user.id, userID],
-                    history: [...messages]
-                });
-            } catch (error) {
-                console.log(error);
-            }
+    const conversations: string[] = await getConversationsByUserID(userID);
+    for (const otherUserID of conversations) {
+        try {
+            const user: ChatUser = await findUserById(otherUserID);
+            const messages: Message[] = await getPrivateConversation(userID, user.id);
+            dmNamespace.rooms.push({
+                id: user.id,
+                name: user.username,
+                namespaceId: NAMESPACE_ID_DM,
+                private: true,
+                members: [user.id, userID],
+                history: [...messages]
+            });
+        } catch (error) {
+            console.log(error);
         }
-
-        namespaces.push(dmNamespace);
-
-        const gamesNamespace: Namespace = await findNamespaceById(NAMESPACE_ID_GAMES);
-        roomsWithHistory = await addMessageHistoryToRooms(gamesNamespace.rooms, userID);
-        gamesNamespace.rooms = [];
-        gamesNamespace.rooms.push(...roomsWithHistory);
-        namespaces.push(gamesNamespace);
-    } catch (error) {
-        console.log(error);
     }
 
-    return namespaces;
+    const gamesNamespace: Namespace = await findNamespaceById(NAMESPACE_ID_GAMES);
+    gamesNamespace.rooms = await addMessageHistoryToRooms(gamesNamespace.rooms, userID);
+
+    return [homeNamespace, dmNamespace, gamesNamespace];
 }

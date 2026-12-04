@@ -1,7 +1,7 @@
 import { Server } from "socket.io";
 import { getDataForUser } from "../services/namespaceService";
 import type { ISocket } from "../interfaces";
-import { ALLOWED_AVATARS, NAMESPACES, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../utils/constants";
+import { ALLOWED_AVATARS, NAMESPACES, SERVER_ERROR, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../utils/constants";
 import type { ChatUser, Namespace } from "../../types";
 import { findUserById, getAllUsers, updateAvatar, updateOnlineStatus} from "../dao/userDAO";
 import { setAllUsersAsOffline } from "../utils/database";
@@ -91,5 +91,7 @@ async function sendInitialData(io: Server, socket: ISocket, userID: string, user
         io.except(socket.id).emit(USER_CONNECTED, user);                            // Inform other clients that the user is online
     } catch (error) {
         console.log(error);
+        socket.emit(SERVER_ERROR, "Could not load your data. Please try signing in again.");
+        socket.disconnect();            // The disconnect handler marks the user offline again
     }
 }
