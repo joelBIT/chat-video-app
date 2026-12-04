@@ -6,12 +6,12 @@ import { isCorrectPassword } from "../services/userService";
 import { verifyToken } from "../utils/sessionToken";
 import { findUserById, findUserByUsername } from "../dao/userDAO";
 import type { ChatUser } from "../../types";
-import { NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, SESSION_REPLACED } from "../utils/constants";
+import { MAX_PASSWORD_LENGTH, MAX_USERNAME_LENGTH, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, SESSION_REPLACED } from "../utils/constants";
+import { passwordProblem } from "../utils/validate";
 import { limitEvents } from "../utils/safeSocket";
 import { clientKey, isLoginBlocked, isRegisterBlocked, recordLoginAttempt, recordLoginSuccess, recordRegisterAttempt } from "../utils/rateLimit";
 
-const MAX_USERNAME_LENGTH = 64;         // Far above the real limit (10): this only bounds what is hashed and stored as a rate limit key
-const MAX_PASSWORD_LENGTH = 256;
+
 
 /**
  * Every custom namespace requires the signed token that the server sent to the client after a successful login.
@@ -99,6 +99,11 @@ export function checkBody(req: express.Request, _res: express.Response, next: ex
     const { username, password, passwordRepeat } = req.body ?? {};
     if (typeof username !== "string" || typeof password !== "string" || typeof passwordRepeat !== "string" || !username || !password) {
         return next(new AppError("Username and password must be supplied.", 400));
+    }
+
+    const problem: string | null = passwordProblem(password);
+    if (problem) {
+        return next(new AppError(problem, 400));
     }
 
     next();

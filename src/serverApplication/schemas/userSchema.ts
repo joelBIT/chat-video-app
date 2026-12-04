@@ -11,8 +11,7 @@ export const userSchema = new mongoose.Schema({
     },
     password: {
         type: String,
-        required: [true, "A user must have a password"],
-        trim: true
+        required: [true, "A user must have a password"]
     },
     avatar: {
         type: String,

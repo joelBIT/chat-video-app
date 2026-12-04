@@ -53,6 +53,7 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
     return (
         <form id="registerForm" method="post">
             <h1 className="registerForm-heading"> Registration </h1>
+            <p className="register-text"> Password must be at least 6 characters. </p>
 
             <input 
                 className="register-input" 

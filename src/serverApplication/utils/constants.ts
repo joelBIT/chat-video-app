@@ -61,3 +61,8 @@ export const SESSION_REPLACED = 'session-replaced';
 // Relative on purpose: the page and the API are served by the same Express server, so the request always goes to the
 // origin (host and port) the page was loaded from, in development and in production, and no CORS configuration is needed.
 export const REGISTER_ENDPOINT = "/register";
+
+// Validation values
+export const MIN_PASSWORD_LENGTH = 6;
+export const MAX_PASSWORD_LENGTH = 256;         // Login rejects longer passwords, so registration must too
+export const MAX_USERNAME_LENGTH = 64;         // Far above the real limit (10): this only bounds what is hashed and stored as a rate limit key
