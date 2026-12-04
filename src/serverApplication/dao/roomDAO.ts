@@ -26,19 +26,31 @@ export async function saveRoom(room: Room, password: string): Promise<Room> {
     throw new AppError(`Room with name ${room.name} already exist`, 400);
 }
 
-export async function updateRoomMembers(roomName: string, roomMembers: string[]): Promise<void> {
-    await RoomSchema.findOneAndUpdate({name: roomName}, { members: roomMembers });
+/**
+ * Adds a user to a room (found by name). Atomic: $addToSet cannot lose a member that is added at the same moment, and it never
+ * adds the same user twice.
+ *
+ * @returns     false if the room does not exist
+ */
+export async function addRoomMember(roomName: string, userID: string): Promise<boolean> {
+    assertString(roomName, "roomName");
+    assertString(userID, "userID");
+    const result = await RoomSchema.updateOne({ name: roomName }, { $addToSet: { members: userID } });
+
+    return result.matchedCount > 0;
 }
 
-export async function getRoomByRoomName(roomName: string): Promise<Room> {
-    assertString(roomName, "roomName");
-    const room: Room | null = await RoomSchema.findOne({name: roomName});
+/**
+ * Removes a user from a room (found by ID). Atomic, like addRoomMember.
+ *
+ * @returns     false if the room does not exist
+ */
+export async function removeRoomMember(roomID: string, userID: string): Promise<boolean> {
+    assertString(roomID, "roomID");
+    assertString(userID, "userID");
+    const result = await RoomSchema.updateOne({ _id: roomID }, { $pull: { members: userID } });
 
-    if (room) {
-        return mapDatabaseRoom(room);
-    }
-
-    throw new AppError(`No room with name ${roomName} found`, 404);
+    return result.matchedCount > 0;
 }
 
 export async function getRoomByID(roomID: string): Promise<Room> {

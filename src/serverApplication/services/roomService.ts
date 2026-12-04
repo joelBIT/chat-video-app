@@ -1,6 +1,6 @@
 import type { Room } from "../../types";
 import { getMessagesByRoomId } from "../dao/messageDAO";
-import { getHashedPasswordForRoomName, getRoomByID, getRoomByRoomName, updateRoomMembers } from "../dao/roomDAO";
+import { addRoomMember, getHashedPasswordForRoomName, getRoomByID, removeRoomMember } from "../dao/roomDAO";
 import { isCommonRoom } from "../utils/constants";
 import { PasswordManager } from "../utils/passwordManager";
 
@@ -23,15 +23,12 @@ export async function isMember(userID: string, roomID: string): Promise<boolean>
 }
 
 /**
- * Add a user to a room if the user is not already a member of the room. 
+ * Add a user to a room. Adding a user that is already a member changes nothing.
  */
 export async function addUserToRoom(userID: string, roomName: string): Promise<void> {
     try {
-        const room: Room = await getRoomByRoomName(roomName);
-        const roomMembers: string[] = room.members;
-        if (!roomMembers.includes(userID)) {
-            roomMembers.push(userID);
-            await updateRoomMembers(roomName, roomMembers);
+        if (!(await addRoomMember(roomName, userID))) {
+            console.log(`Could not add user ${userID} to room ${roomName}: the room does not exist.`);
         }
     } catch (error) {
         console.log(error);
@@ -39,16 +36,11 @@ export async function addUserToRoom(userID: string, roomName: string): Promise<v
 }
 
 /**
- * Remove a user from room if the user is a member of the room. 
+ * Remove a user from a room. Removing a user that is not a member changes nothing.
  */
 export async function removeUserFromRoom(userID: string, roomID: string): Promise<void> {
     try {
-        const room: Room = await getRoomByID(roomID);
-        const roomMembers: string[] = room.members;
-        if (roomMembers.includes(userID)) {
-            const filteredMembers: string[] = roomMembers.filter((user: string) => user !== userID);
-            await updateRoomMembers(room.name, filteredMembers);
-        }
+        await removeRoomMember(roomID, userID);
     } catch (error) {
         console.log(error);
     }
