@@ -142,6 +142,14 @@ export async function initializeWebRtcEvents(io: Server): Promise<void> {
         });
 
         on("disconnect", async () => {
+            // A dropped connection can linger on the server for a while. If the user already has a newer DM socket (they reconnected),
+            // this one is only a leftover, and it must not end a call the user is part of: that call may have been started after the drop.
+            // Socket.IO removes a socket from its rooms before it emits "disconnect", so this socket does not count itself.
+            const userID = socket.userID;
+            if (userID && (await io.of(NAMESPACE_DM_ENDPOINT).in(userID).fetchSockets()).length > 0) {
+                return;
+            }
+
             await endCall(io, username, false);         // A closed tab or lost connection ends the call too
         });
     });
