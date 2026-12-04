@@ -275,3 +275,10 @@ export function closeVideoCall(): void {
         videosEl.style.display = "none";
     }
 }
+
+/**
+ * True while a call is being set up or is ongoing (a peer connection exists).
+ */
+export function hasActiveCall(): boolean {
+    return Boolean(peerConnection);         // Boolean(): the variable is undefined, not null, until the first call
+}

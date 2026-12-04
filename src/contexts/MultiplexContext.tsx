@@ -6,7 +6,7 @@ import { getSelectedRoom, isSelectedRoom, removeRoom, saveRoom } from "../client
 import { addUserToRoom, getUsersInSelectedRoom, removeUserFromRoom } from "../clientApplication/services/userService";
 import { saveConversationMessage, saveMessage } from "../clientApplication/services/messageService";
 import { isSelectedNamespace } from "../clientApplication/services/namespaceService";
-import { addAnswer, addNewIceCandidate, answerOffer, call, closeVideoCall, ERROR_CALL_UNAVAILABLE } from "../clientApplication/services/webRtcService";
+import { addAnswer, addNewIceCandidate, answerOffer, call, closeVideoCall, ERROR_CALL_UNAVAILABLE, hasActiveCall } from "../clientApplication/services/webRtcService";
 import type { Message, Namespace, Offer, Room } from "../types";
 import { ANSWER_RESPONSE, CHAT_MESSAGE, DENY_CALL, END_CALL, NAMESPACE_ID_DM, NEW_OFFER_AWAITING, 
     NEW_OFFER_CANCELLED, PRIVATE_MESSAGE, RECEIVED_ICE_CANDIDATE_FROM_SERVER, ROOM_ID_NONE, 
@@ -28,6 +28,8 @@ export interface MultiplexContextProvider {
 }
 
 export const MultiplexContext = createContext<MultiplexContextProvider | undefined>(undefined);
+
+const RING_TIMEOUT_MS = 45_000;         // How long a call may ring before the caller gives up
 
 /**
  * This provider handles the connection/disconnection of the namespaces (except the main namespace "/", see SocketContext) and related interactions.
@@ -52,6 +54,26 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
         const timeout = setTimeout(() => setCallError(''), 6000);
         return () => clearTimeout(timeout);
     }, [callError]);
+
+    // An unanswered call is withdrawn after RING_TIMEOUT_MS. The timer exists only while this client is calling and the call has not
+    // been answered, so any answer, denial or hangup (which change these values) stops it.
+    useEffect(() => {
+        if (!isCalling || activeCall) {
+            return;
+        }
+
+        const callee: string = remoteUsername;
+        const timeout = setTimeout(() => {
+            closeVideoCall();
+            multiplexSockets[NAMESPACE_ID_DM].emit(NEW_OFFER_CANCELLED, callee);        // The server drops the offer and tells the callee
+            setIsCalling(false);
+            setOffers([]);
+            setRemoteUsername('');
+            setCallError(`${callee} did not answer the call.`);
+        }, RING_TIMEOUT_MS);
+
+        return () => clearTimeout(timeout);
+    }, [isCalling, activeCall, remoteUsername]);
 
     /**
      * A multiplex socket is created for each namespace.
@@ -185,9 +207,23 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     }
 
     /**
-     * Disconnects all multiplex sockets.
+     * Disconnects all multiplex sockets. A call in progress ends first: the other user is told, and the camera and
+     * microphone are released. This function only uses module state and state setters, so it is safe to call from the
+     * socket handlers that were registered at the first render.
      */
     function disconnectMultiplexSockets(): void {
+        const dmSocket: Socket | undefined = multiplexSockets[NAMESPACE_ID_DM];
+        if (hasActiveCall() && dmSocket?.connected) {
+            dmSocket.emit(END_CALL);
+        }
+
+        closeVideoCall();
+        setIncomingCall(false);
+        setActiveCall(false);
+        setIsCalling(false);
+        setOffers([]);
+        setRemoteUsername('');
+
         multiplexSockets.forEach((socket: Socket) => {
             if (socket.connected) {
                 socket.disconnect();
