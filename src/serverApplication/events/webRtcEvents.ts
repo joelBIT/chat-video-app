@@ -4,7 +4,7 @@ import { ANSWER_RESPONSE, DENY_CALL, END_CALL, NAMESPACE_DM_ENDPOINT, NEW_ANSWER
     SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER, USER_UPDATED } from "../utils/constants";
 import type { ChatUser, Offer } from "../../types";
 import type { ISocket } from "../interfaces";
-import { addAnswererIceCandidate, addOfferIceCandidate, deleteOffersByParticipant, 
+import { addAnswererIceCandidate, addOfferIceCandidate, deleteAllOffers, deleteOffersByOfferer, deleteOffersByParticipant, 
     findOfferByParticipant, getOfferByOffererUsername, saveAnswer, saveOffer } from "../dao/webRtcDAO";
 import { findUserByUsername, updateInCallStatus } from "../dao/userDAO";
 
@@ -12,6 +12,8 @@ import { findUserByUsername, updateInCallStatus } from "../dao/userDAO";
  * Initializes events related to WebRTC. WebRTC is only used in namespace 1 (DMs).
  */
 export async function initializeWebRtcEvents(io: Server): Promise<void> {
+    await deleteAllOffers();
+    
     io.of(NAMESPACE_DM_ENDPOINT).on("connection", (socket: ISocket) => {
         const username = socket.username;
         if (!username) {
@@ -28,28 +30,61 @@ export async function initializeWebRtcEvents(io: Server): Promise<void> {
             });
         }
 
-        on(NEW_OFFER, async (toUsername: unknown, video: unknown, newOffer: unknown) => {
+        on(NEW_OFFER, async (toUsername: unknown, video: unknown, newOffer: unknown, ackFunction: unknown) => {
             const description = toSessionDescription(newOffer, "offer");
             if (typeof toUsername !== "string" || typeof video !== "boolean" || !description || toUsername === username) {
-                return;
+                return reply(ackFunction, false, "Invalid call.");
             }
 
-            const callee: ChatUser = await findUserByUsername(toUsername);
-            await deleteOffersByParticipant(username);          // Drop leftovers from earlier calls
+            try {
+                const callee: ChatUser = await findUserByUsername(toUsername);
+                if (!callee.online) {
+                    return reply(ackFunction, false, `${callee.username} is offline.`);
+                }
 
-            const offer: Offer = {
-                offererUserName: username,
-                offer: description,
-                offerIceCandidates: [],
-                answererUserName: callee.username,
-                answer: null,
-                answererIceCandidates: [],
-                video
-            };
-            await saveOffer(offer);
+                // An offer row exists while a call rings and while it is ongoing, so it tells who is busy.
+                const callerOffer: Offer | null = await findOfferByParticipant(username);
+                if (callerOffer?.answer) {
+                    return reply(ackFunction, false, "You are already in a call.");
+                }
+                if (callerOffer && callerOffer.answererUserName === username) {
+                    return reply(ackFunction, false, "You have an incoming call.");
+                }
 
-            updateUserStatus(io, username, true);
-            io.of(NAMESPACE_DM_ENDPOINT).to(callee.id).emit(NEW_OFFER_AWAITING, offer);
+                const calleeOffer: Offer | null = await findOfferByParticipant(callee.username);
+                if (calleeOffer && calleeOffer.offererUserName !== username) {
+                    return reply(ackFunction, false, `${callee.username} is busy.`);
+                }
+
+                if (callerOffer) {
+                    // An earlier offer of this user that was never answered is replaced. Its callee is told, so they stop ringing.
+                    await deleteOffersByOfferer(username);
+                    try {
+                        const previousCallee: ChatUser = await findUserByUsername(callerOffer.answererUserName);
+                        io.of(NAMESPACE_DM_ENDPOINT).to(previousCallee.id).emit(NEW_OFFER_CANCELLED, username);
+                    } catch (error) {
+                        console.log(error);
+                    }
+                }
+
+                const offer: Offer = {
+                    offererUserName: username,
+                    offer: description,
+                    offerIceCandidates: [],
+                    answererUserName: callee.username,
+                    answer: null,
+                    answererIceCandidates: [],
+                    video
+                };
+                await saveOffer(offer);
+
+                updateUserStatus(io, username, true);
+                io.of(NAMESPACE_DM_ENDPOINT).to(callee.id).emit(NEW_OFFER_AWAITING, offer);
+                reply(ackFunction, true, "Calling.");
+            } catch (error) {
+                console.log(error);
+                reply(ackFunction, false, "Could not start the call.");
+            }
         });
 
         on(NEW_OFFER_CANCELLED, async (recipientUsername: unknown) => {
@@ -211,6 +246,12 @@ function toIceCandidate(value: unknown): RTCIceCandidateInit | null {
         sdpMLineIndex: typeof sdpMLineIndex === "number" ? sdpMLineIndex : null,
         usernameFragment: typeof usernameFragment === "string" ? usernameFragment : null
     };
+}
+
+function reply(ackFunction: unknown, success: boolean, message: string): void {
+    if (typeof ackFunction === "function") {
+        ackFunction({ success, message });
+    }
 }
 
 function toSessionDescription(value: unknown, type: "offer" | "answer"): RTCSessionDescriptionInit | null {

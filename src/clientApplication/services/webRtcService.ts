@@ -1,6 +1,7 @@
 import { multiplexSockets } from "../../socket-client";
 import { NAMESPACE_ID_DM, NEW_ANSWER, NEW_OFFER, NEW_OFFER_CANCELLED, SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER } from "../../serverApplication/utils/constants";
-import type { Offer } from "../../types";
+import type { ActionState, Offer } from "../../types";
+import { CallRejectedError } from "../../serverApplication/errors/CallRejectedError";
 
 export const ERROR_CALL_UNAVAILABLE = "The call is no longer available.";
 
@@ -220,18 +221,24 @@ export async function call(fromUsername: string, toUsername: string, video: bool
 
         const offer: RTCSessionDescriptionInit = await connection.createOffer();
 
-        // The offer must reach the server before the first ICE candidate does, so setLocalDescription (which starts
-        // candidate gathering) is awaited after the offer has been emitted, not before.
+        // The offer must reach the server before the first ICE candidate does, so it is emitted before setLocalDescription
+        // (which starts candidate gathering) is awaited. The server's answer is awaited afterwards.
         const localDescription: Promise<void> = connection.setLocalDescription(offer);
         didIOffer = true;
-        multiplexSockets[NAMESPACE_ID_DM].emit(NEW_OFFER, toUsername, video, offer);            // Send offer to signalingServer
+        const response: Promise<ActionState> = multiplexSockets[NAMESPACE_ID_DM].timeout(10000).emitWithAck(NEW_OFFER, toUsername, video, offer);
+        response.catch(() => { });          // Handled where it is awaited below; this only avoids an unhandled rejection if an earlier step fails
         offerSent = true;
 
         await localDescription;
+        const result: ActionState = await response;
+        if (!result?.success) {
+            offerSent = false;              // The server did not accept the offer, so there is nothing to withdraw
+            throw new CallRejectedError(result?.message || "The call could not be started.");
+        }
     } catch (error) {
         closeVideoCall();               // Camera/mic off, peer connection closed, video elements hidden
         if (offerSent) {
-            multiplexSockets[NAMESPACE_ID_DM].emit(NEW_OFFER_CANCELLED, toUsername);        // The server saved the offer: withdraw it
+            multiplexSockets[NAMESPACE_ID_DM].emit(NEW_OFFER_CANCELLED, toUsername);        // The server may have saved the offer: withdraw it
         }
         throw error;
     }

@@ -91,3 +91,18 @@ function mapOffer(offer: any): Offer {
         video: offer.video
     };
 }
+
+/**
+ * Deletes the offers the user created as the caller. Offers addressed to the user are left alone.
+ */
+export async function deleteOffersByOfferer(offererUserName: string): Promise<void> {
+    assertString(offererUserName, "offererUserName");
+    await OfferSchema.deleteMany({ offererUserName });
+}
+
+/**
+ * Offers cannot survive a server restart: every call ended with the old process.
+ */
+export async function deleteAllOffers(): Promise<void> {
+    await OfferSchema.deleteMany({});
+}

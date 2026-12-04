@@ -11,6 +11,7 @@ import type { Message, Namespace, Offer, Room } from "../types";
 import { ANSWER_RESPONSE, CHAT_MESSAGE, DENY_CALL, END_CALL, NAMESPACE_ID_DM, NEW_OFFER_AWAITING, 
     NEW_OFFER_CANCELLED, PRIVATE_MESSAGE, RECEIVED_ICE_CANDIDATE_FROM_SERVER, ROOM_ID_NONE, 
     UPDATE_CUSTOM_GAME_ROOM, UPDATE_ROOMS, USER_JOINED, USER_LEFT } from "../serverApplication/utils/constants";
+import { CallRejectedError } from "../serverApplication/errors/CallRejectedError";
 
 export interface MultiplexContextProvider {
     connectMultiplexSockets: (namespaces: Namespace[]) => void;
@@ -286,7 +287,11 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
 
         call(callerUsername, calleeUsername, video).catch((error: unknown) => {
             console.log(error);             // call() has already released the media devices
-            setCallError("Could not start the call. Check that the browser may use your microphone and camera.");
+            setCallError(
+                error instanceof CallRejectedError
+                    ? error.message
+                    : "Could not start the call. Check that the browser may use your microphone and camera."
+            );
             setIsCalling(false);
             setRemoteUsername('');
         });
