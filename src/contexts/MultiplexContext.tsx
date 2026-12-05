@@ -1,4 +1,4 @@
-import { createContext, useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { createContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { io, Socket } from "socket.io-client";
 import { multiplexSockets, session } from "../socket-client";
 import { useRoom } from "../hooks";
@@ -44,6 +44,7 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     const [offers, setOffers] = useState<Offer[]>([]);
     const [remoteUsername, setRemoteUsername] = useState<string>('');
     const [callError, setCallError] = useState<string>('');
+    const dmDroppedRef = useRef<boolean>(false);        // The DM socket dropped unexpectedly and the server may still hold this user's call
     const { setRoomParticipants, changeNamespace, changeSelectedRoom } = useRoom();
 
     // The notice disappears by itself, so it is never stale when the user returns to the conversation later.
@@ -112,6 +113,8 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
             socket.on(ANSWER_RESPONSE, onAnswerResponse);
             socket.on(RECEIVED_ICE_CANDIDATE_FROM_SERVER, onReceivedIceCandidateFromServer);
             socket.on(END_CALL, onCallEnded);
+            socket.on("disconnect", onDmDisconnect);
+            socket.on("connect", onDmConnect);
         }
 
         return socket;
@@ -127,6 +130,36 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
         setIsCalling(false);
         setOffers([]);
         setRemoteUsername('');
+    }
+
+    /**
+     * The DM socket dropped (lost connection, server restart, ...). The server ends the call of a user whose DM socket is gone, but it only
+     * tells the other party, so this side must clean up by itself: release the camera and microphone and dismiss an incoming call that
+     * can no longer be answered. Not for a socket this client closed itself (logout): disconnectMultiplexSockets has already cleaned up.
+     */
+    function onDmDisconnect(reason: string): void {
+        if (reason === "io client disconnect") {
+            return;
+        }
+
+        dmDroppedRef.current = true;
+        if (hasActiveCall()) {
+            setCallError("The connection was lost, so the call ended.");
+        }
+
+        onCallEnded();
+    }
+
+    /**
+     * After a drop the server may still count this user as being in a call: if the dropped connection has not timed out yet, the server sees
+     * the new DM socket and treats the old one as a leftover that must not end the call. Ending the call here tells the other party
+     * and clears the "in a call" status. It is harmless if the server has already ended the call.
+     */
+    function onDmConnect(): void {
+        if (dmDroppedRef.current) {
+            dmDroppedRef.current = false;
+            multiplexSockets[NAMESPACE_ID_DM].emit(END_CALL);
+        }
     }
 
     /**
