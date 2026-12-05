@@ -40,7 +40,7 @@ export function ConversationChat(): ReactElement {
             <ConversationHeader />
 
             <section id="videos" className={isCalling || activeCall ? "show-videos" : "hide-videos"}>
-                <video id="local-video" className="video-player" ref={localVideoRef} autoPlay playsInline />
+                <video id="local-video" className="video-player" ref={localVideoRef} autoPlay playsInline muted />
 
                 <video id="remote-video" className="video-player" ref={remoteVideoRef} autoPlay playsInline />
             </section>
