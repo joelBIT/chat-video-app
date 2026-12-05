@@ -20,7 +20,7 @@ class InMemoryNamespaceStore {
     }
 
     getNamespaces(): Namespace[] {
-        return this.namespaces.values().toArray() ?? [];
+        return Array.from(this.namespaces.values());
     }
 
     getNamespace(namespaceID: number): Namespace {

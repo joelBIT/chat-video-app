@@ -39,7 +39,7 @@ class InMemoryUserStore {
     }
 
     getUserByUsername(username: string): ChatUser {
-        const users: ChatUser[] = this.users.values().toArray();
+        const users: ChatUser[] = Array.from(this.users.values());
 
         for (let i = 0; i < users.length; i++) {
             if (users[i].username === username) {
