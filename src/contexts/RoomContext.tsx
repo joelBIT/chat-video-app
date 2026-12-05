@@ -10,7 +10,7 @@ import { CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, LEAVE_ROOM, NAMESPACE_ID_DM, NA
 export interface RoomContextProvider {
     selectedRoom: Room | undefined;
     roomParticipants: ChatUser[];
-    sendMessage: (text: string) => void;
+    sendMessage: (text: string) => Promise<ActionState>;
     changeRoom: (room: Room) => void;
     leaveRoom: (room: Room) => void;
     setRoomParticipants: (participants: ChatUser[]) => void;
@@ -106,16 +106,22 @@ export function RoomProvider({ children }: { children: ReactNode }): ReactElemen
 
     /**
      * Send a message to the server. The server will forward the message to all room members. Private messages always have namespace 1.
+     * Resolves with the server's answer, so the caller can keep the text and show the reason when the message was not accepted. No answer
+     * within 5 seconds counts as a failure too (e.g., the connection dropped, or the server ignored the event because it was sent too fast).
      */
-    function sendMessage(text: string): void {
-        if (selectedRoom) {
-            const isDirectMessage = isSelectedNamespace(NAMESPACE_ID_DM);
-            const message: Message = {text, from: user.id, to: selectedRoom.id, date: Date.now(), public: !isDirectMessage};
-            if (isDirectMessage) {
-                multiplexSockets[NAMESPACE_ID_DM].emit(PRIVATE_MESSAGE, message);
-            } else {
-                multiplexSockets[selectedRoom.namespaceId].emit(CHAT_MESSAGE, message);
-            }
+    async function sendMessage(text: string): Promise<ActionState> {
+        if (!selectedRoom) {
+            return { success: false, message: "No room is selected." };
+        }
+
+        const isDirectMessage = isSelectedNamespace(NAMESPACE_ID_DM);
+        const message: Message = {text, from: user.id, to: selectedRoom.id, date: Date.now(), public: !isDirectMessage};
+        const socket = multiplexSockets[isDirectMessage ? NAMESPACE_ID_DM : selectedRoom.namespaceId];
+
+        try {
+            return await socket.timeout(5000).emitWithAck(isDirectMessage ? PRIVATE_MESSAGE : CHAT_MESSAGE, message);
+        } catch {
+            return { success: false, message: "The message was not sent: the server did not respond." };
         }
     }
 

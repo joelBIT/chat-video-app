@@ -3,11 +3,7 @@ import { MessageModel } from "../schemas/messageSchema";
 import { assertString } from "../utils/validate";
 
 export async function saveMessage(message: Message): Promise<void> {
-    try {
-        await MessageModel.create(message);
-    } catch (error) {
-        console.log(error);
-    }
+    await MessageModel.create(message);         // Errors propagate: a message that was not saved must not be acknowledged as sent
 }
 
 export async function getMessagesByRoomId(roomID: string, limit: number = 50): Promise<Message[]> {

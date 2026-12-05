@@ -7,7 +7,7 @@ import { getRoomByID, saveRoom } from "../dao/roomDAO";
 import { getMessagesByRoomId, saveMessage } from "../dao/messageDAO";
 import { buildMessage } from "../utils/messages";
 import { isLockedOut, registerFailure } from "../utils/rateLimit";
-import { safeOn } from "../utils/safeSocket";
+import { safeOn, sendAck } from "../utils/safeSocket";
 
 /**
  * Initialize events that are specific to the "Games" namespace (id 2).
@@ -42,14 +42,24 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
             }
         });
 
-        safeOn(socket, CHAT_MESSAGE, (message: unknown) => {
+        safeOn(socket, CHAT_MESSAGE, async (message: unknown, ackCallback: unknown) => {
             const trusted = buildMessage(userID, message, true);
-            if (!trusted || !socket.rooms.has(trusted.to)) {
-                return;
+            if (!trusted) {
+                return sendAck(ackCallback, false, "The message is empty, too long or invalid.");
+            }
+            if (!socket.rooms.has(trusted.to)) {
+                return sendAck(ackCallback, false, "You are not in this room.");
             }
 
-            saveMessage(trusted);
+            try {
+                await saveMessage(trusted);
+            } catch (error) {
+                console.log(error);
+                return sendAck(ackCallback, false, "The message could not be saved.");
+            }
+
             io.of(NAMESPACE_GAMES_ENDPOINT).to(trusted.to).emit(CHAT_MESSAGE, trusted);
+            sendAck(ackCallback, true, "Message sent.");
         });
 
         safeOn(socket, CHANGE_ROOM, async (roomID: unknown, password: unknown, ackCallback: unknown) => {

@@ -40,3 +40,13 @@ export function limitEvents(socket: Socket, maxPerSecond: number = 30): void {
         next();
     });
 }
+
+/**
+ * Answers the acknowledgement callback of an event with an ActionState. The client decides whether it supplies a callback, and anything
+ * it sends could be something other than a function, so this checks first.
+ */
+export function sendAck(ackCallback: unknown, success: boolean, message: string): void {
+    if (typeof ackCallback === "function") {
+        ackCallback({ success, message });
+    }
+}

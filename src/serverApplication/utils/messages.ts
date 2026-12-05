@@ -1,6 +1,5 @@
 import type { Message } from "../../types";
-
-const MAX_MESSAGE_LENGTH = 2000;
+import { MAX_MESSAGE_LENGTH } from "./constants";
 
 /**
  * Build trusted messages. The server decides from, public and date. The client only supplies to and text. 

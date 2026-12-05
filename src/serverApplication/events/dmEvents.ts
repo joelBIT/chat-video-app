@@ -6,7 +6,7 @@ import { CREATE_ROOM, NAMESPACE_DM_ENDPOINT, NAMESPACE_ID_DM, PRIVATE_MESSAGE, U
 import { saveMessage } from "../dao/messageDAO";
 import { buildMessage } from "../utils/messages";
 import { findUserById } from "../dao/userDAO";
-import { safeOn } from "../utils/safeSocket";
+import { safeOn, sendAck } from "../utils/safeSocket";
 
 /**
  * Initialize events that are specific to the "DMs" namespace (id 1).
@@ -49,18 +49,23 @@ export async function initializeDmEvents(io: Server): Promise<void> {
             }
         });
 
-        safeOn(socket, PRIVATE_MESSAGE, async (message: unknown) => {
+        safeOn(socket, PRIVATE_MESSAGE, async (message: unknown, ackCallback: unknown) => {
             const trusted = buildMessage(userID, message, false);
-            if (!trusted || trusted.to === userID) {
-                return;
+            if (!trusted) {
+                return sendAck(ackCallback, false, "The message is empty, too long or invalid.");
+            }
+            if (trusted.to === userID) {
+                return sendAck(ackCallback, false, "You cannot send a message to yourself.");
             }
 
             try {
                 await findUserById(trusted.to);         // The recipient must exist
-                saveMessage(trusted);
+                await saveMessage(trusted);
                 io.of(NAMESPACE_DM_ENDPOINT).to(trusted.to).to(trusted.from).emit(PRIVATE_MESSAGE, trusted);
+                sendAck(ackCallback, true, "Message sent.");
             } catch (error) {
                 console.log(error);
+                sendAck(ackCallback, false, "The message could not be sent.");
             }
         });
     });

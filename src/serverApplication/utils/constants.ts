@@ -65,4 +65,5 @@ export const REGISTER_ENDPOINT = "/register";
 // Validation values
 export const MIN_PASSWORD_LENGTH = 6;
 export const MAX_PASSWORD_LENGTH = 256;         // Login rejects longer passwords, so registration must too
+export const MAX_MESSAGE_LENGTH = 2000;         // The server rejects longer messages; the chat input stops at this length
 export const MAX_USERNAME_LENGTH = 64;         // Far above the real limit (10): this only bounds what is hashed and stored as a rate limit key

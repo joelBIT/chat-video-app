@@ -4,7 +4,7 @@ import { CHANGE_ROOM, CHAT_MESSAGE, NAMESPACE_HOME_ENDPOINT, NAMESPACE_ID_HOME, 
 import { saveMessage } from "../dao/messageDAO";
 import { getRoomByID } from "../dao/roomDAO";
 import { buildMessage } from "../utils/messages";
-import { safeOn } from "../utils/safeSocket";
+import { safeOn, sendAck } from "../utils/safeSocket";
 
 /**
  * Initialize events that are specific to the "Home" namespace.
@@ -36,14 +36,24 @@ export async function initializeHomeEvents(io: Server): Promise<void> {
             }
         });
 
-        safeOn(socket, CHAT_MESSAGE, (message: unknown) => {
+        safeOn(socket, CHAT_MESSAGE, async (message: unknown, ackCallback: unknown) => {
             const trusted = buildMessage(userID, message, true);
-                        if (!trusted || !socket.rooms.has(trusted.to)) {        // Must be in the room it writes to
-                return;
+            if (!trusted) {
+                return sendAck(ackCallback, false, "The message is empty, too long or invalid.");
+            }
+            if (!socket.rooms.has(trusted.to)) {            // Must be in the room it writes to
+                return sendAck(ackCallback, false, "You are not in this room.");
             }
 
-            saveMessage(trusted);
+            try {
+                await saveMessage(trusted);
+            } catch (error) {
+                console.log(error);
+                return sendAck(ackCallback, false, "The message could not be saved.");
+            }
+
             io.of(NAMESPACE_HOME_ENDPOINT).to(trusted.to).emit(CHAT_MESSAGE, trusted);
+            sendAck(ackCallback, true, "Message sent.");
         });
     });
 }
