@@ -4,15 +4,6 @@
     position: relative;
 }
 
-#roomsPage:has(.inCall-lock-room) {
-    & #namespaceMenu,
-    & #roomList,
-    & #conversationList {
-        filter: brightness(0.3);
-        pointer-events: none;
-    }
-}
-
 @media (max-width: 1050px) {
     #roomsPage {
         & #conversationList,
@@ -89,5 +80,13 @@
                 border-bottom: 1px solid var(--color-border);
             }
         }
+    }
+}
+
+/* Last in the file on purpose: it has the same specificity as the mobile rules that show these panels, so it must come after them. */
+#roomsPage:has(.inCall-lock-room) {
+    & #namespaceMenu,
+    & #conversationList {
+        display: none;
     }
 }
