@@ -4,7 +4,7 @@ import { ANSWER_RESPONSE, DENY_CALL, END_CALL, NAMESPACE_DM_ENDPOINT, NEW_ANSWER
     SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER, USER_UPDATED } from "../utils/constants";
 import type { ChatUser, Offer } from "../../types";
 import type { ISocket } from "../interfaces";
-import { addAnswererIceCandidate, addOfferIceCandidate, deleteAllOffers, deleteOffersByOfferer, deleteOffersByParticipant, 
+import { addAnswererIceCandidate, addOfferIceCandidate, deleteAllOffers, deleteOffersByOfferer, deleteOffersByParticipant, deleteUnansweredOffer, 
     findOfferByParticipant, getOfferByOffererUsername, saveAnswer, saveOffer } from "../dao/webRtcDAO";
 import { findUserByUsername, updateInCallStatus } from "../dao/userDAO";
 
@@ -92,13 +92,22 @@ export async function initializeWebRtcEvents(io: Server): Promise<void> {
                 return;
             }
 
+            // Only the caller's own offer to this recipient, and only while it is unanswered, can be withdrawn. An ongoing call is ended
+            // with END_CALL instead. Without a matching offer nothing happens and nobody is notified, so a client cannot make the
+            // server tell an arbitrary user that a call was cancelled.
+            const withdrawn: boolean = await deleteUnansweredOffer(username, recipientUsername);
+            if (!withdrawn) {
+                return;
+            }
+
             try {
-                await deleteOffersByParticipant(username);
                 const recipient: ChatUser = await findUserByUsername(recipientUsername);
                 io.of(NAMESPACE_DM_ENDPOINT).to(recipient.id).emit(NEW_OFFER_CANCELLED, username);
-            } finally {
-                await updateUserStatus(io, username, false);
+            } catch (error) {
+                console.log(error);
             }
+
+            await updateUserStatus(io, username, false);
         });
 
         on(DENY_CALL, async (offererUsername: unknown) => {

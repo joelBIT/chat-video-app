@@ -101,6 +101,20 @@ export async function deleteOffersByOfferer(offererUserName: string): Promise<vo
 }
 
 /**
+ * Atomically deletes the offer the caller made to this callee, but only while it is still unanswered. An answered offer is an
+ * ongoing call and is left alone: it is ended with endCall, not withdrawn.
+ *
+ * @returns     true if an offer was deleted
+ */
+export async function deleteUnansweredOffer(offererUserName: string, answererUserName: string): Promise<boolean> {
+    assertString(offererUserName, "offererUserName");
+    assertString(answererUserName, "answererUserName");
+    const result = await OfferSchema.deleteMany({ offererUserName, answererUserName, answer: null });
+
+    return result.deletedCount > 0;
+}
+
+/**
  * Offers cannot survive a server restart: every call ended with the old process.
  */
 export async function deleteAllOffers(): Promise<void> {

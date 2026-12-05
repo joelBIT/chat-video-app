@@ -346,6 +346,13 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
      * You get an answer from another user when it was you who created the offer (initiated the call) for that user.
      */
     function onAnswerResponse(answer: Offer): void {
+        if (!hasActiveCall()) {
+            // This client already gave up on the call (ring timeout, cancel or an error) while the answer was on its way. The server
+            // now counts the call as answered, so end it: otherwise the callee would stay in a call with nobody on the other end.
+            multiplexSockets[NAMESPACE_ID_DM].emit(END_CALL);
+            return;
+        }
+
         addAnswer(answer);
         setRemoteUsername(answer.answererUserName)
         setActiveCall(true);

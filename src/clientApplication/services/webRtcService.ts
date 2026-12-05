@@ -151,7 +151,11 @@ function createPeerConnection(username: string, offer?: Offer): Promise<void> {
  * addIceCandidate() fails before the remote description is set, so such candidates wait in a queue.
  */
 export function addNewIceCandidate(iceCandidate: RTCIceCandidateInit): void {
-    if (peerConnection?.remoteDescription) {
+    if (!peerConnection) {
+        return;             // The call is over: a late candidate must not wait in the queue and end up in the next call's connection
+    }
+
+    if (peerConnection.remoteDescription) {
         addIceCandidates([iceCandidate]);
     } else {
         pendingCandidates.push(iceCandidate);
