@@ -1,5 +1,5 @@
-import { type ReactElement, useRef, useState } from "react";
-import { useMultiplex, useRoom, useUser } from "../../../hooks";
+import { type ReactElement, useState } from "react";
+import { useMultiplex, useRoom } from "../../../hooks";
 import { Message, ConversationHeader } from "../..";
 import type { Message as MessageType } from "../../../types";
 
@@ -7,15 +7,12 @@ import "./ConversationChat.css";
 
 /**
  * A DM room chat where a user may write messages to another user directly. An initiated or active WebRTC call locks the room by disabling menu links
- * so that a user must stay in the room during the call.
+ * so that a user must stay in the room during the call. The call video and controls are in CallPanel (rendered in App), not here.
  */
 export function ConversationChat(): ReactElement {
     const [message, setMessage] = useState<string>('');
-    const localVideoRef = useRef<HTMLVideoElement>(null);
-    const remoteVideoRef = useRef<HTMLVideoElement>(null);
     const { selectedRoom, sendMessage } = useRoom();
-    const { activeCall, isCalling, remoteUsername, hangup, cancelOffer } = useMultiplex();
-    const { user } = useUser();
+    const { activeCall, isCalling } = useMultiplex();
 
     /**
      * Send a DM to another user.
@@ -38,28 +35,6 @@ export function ConversationChat(): ReactElement {
     return (
         <section id="conversationChat" className={activeCall || isCalling ? "inCall-lock-room" : ""}>
             <ConversationHeader />
-
-            <section id="videos" className={isCalling || activeCall ? "show-videos" : "hide-videos"}>
-                <video id="local-video" className="video-player" ref={localVideoRef} autoPlay playsInline muted />
-
-                <video id="remote-video" className="video-player" ref={remoteVideoRef} autoPlay playsInline />
-            </section>
-
-            {
-                activeCall ?
-                    <section className="call-text__section">
-                        <p className="call__text"> In a call with {remoteUsername} </p>
-                        <button className="app-button" onClick={() => hangup(user.username)}> Hangup </button> 
-                    </section>
-                :
-                isCalling ?
-                    <section className="call-text__section">
-                        <p className="call__text"> Calling {remoteUsername}... </p>
-                        <button className="app-button" onClick={() => cancelOffer()}> Hangup </button> 
-                    </section>
-                :
-                <></>
-            }
 
             <section id="message-area" className="scrollable">
                 {

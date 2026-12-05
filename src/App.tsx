@@ -1,7 +1,7 @@
 import { type ReactElement } from "react";
 import { Outlet, ScrollRestoration } from "react-router";
 import { MultiplexProvider, RoomProvider, SocketProvider, UserProvider } from "./contexts";
-import { Header } from "./components";
+import { CallPanel, Header } from "./components";
 
 export function App(): ReactElement {
     return (
@@ -10,6 +10,7 @@ export function App(): ReactElement {
                 <MultiplexProvider>
                     <SocketProvider>
                         <Header />
+                        <CallPanel />
                         <Outlet />
                         <ScrollRestoration />
                     </SocketProvider>

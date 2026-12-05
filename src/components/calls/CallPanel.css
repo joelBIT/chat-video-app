@@ -1,0 +1,58 @@
+#callPanel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+    background-color: var(--color-background-light);
+
+    & #videos {
+        gap: 1rem;
+        padding: 1rem;
+
+        & #local-video {
+            width: 300px;
+            height: fit-content;
+            border-radius: 4px;
+            border: 1px solid var(--color-white);
+        }
+
+        & #remote-video {
+            width: 400px;
+            border-radius: 4px;
+            border: 1px solid var(--color-white);
+        }
+    }
+
+    & .show-videos {
+        display: flex;
+    }
+
+    & .hide-videos {
+        display: none;
+    }
+
+    & .call-text__section {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding-bottom: 1rem;
+
+        & .call__text {
+            font-family: "LINE Seed JP", sans-serif;
+            font-size: 1.2rem;
+            color: var(--color-white);
+        }
+    }
+}
+
+@media (max-width: 1150px) {
+    #callPanel {
+        & #videos {
+            flex-direction: column;
+
+            & #remote-video {
+                width: 300px;
+            }
+        }
+    }
+}
