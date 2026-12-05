@@ -81,6 +81,9 @@ export function isSelectedRoom(roomID: string): boolean {
 /**
  * Returns the number of unread messages (for the user) in the supplied room. If the supplied room is the selected room 0 is returned. This is because
  * there are no unread messages in the room where the user is active.
+ * A message is unread if it is newer than the newest message of the room that the user has seen. A room that has not been opened yet counts
+ * everything since the user was last seen (user.lastActive is when the user went offline the last time, not when the user signed in).
+ * Messages written by the user are never unread.
  */
 export function hasUnreadMessages(room: Room, userID: string): number {
     const user = userStore.findUserById(userID);
@@ -88,15 +91,44 @@ export function hasUnreadMessages(room: Room, userID: string): number {
         return 0;
     }
 
-    const lastVisited: number = namespaceStore.getLastVisitedByRoomId(room.id) ?? user.lastActive;
-    return room.history.filter((message: Message) => message.date > lastVisited && message.date > user.lastActive).length;
+    const lastRead: number | undefined = namespaceStore.getLastRead(room.id) ?? user.lastActive;
+    if (lastRead === undefined) {
+        return 0;
+    }
+
+    return room.history.filter((message: Message) => message.date > lastRead && message.from !== userID).length;
+}
+
+/**
+ * Everything in the room that the user is looking at has been seen. This is recorded when the user enters the room and when the user leaves it
+ * (messages that arrived in the meantime, e.g. while reconnecting), so the messages read live do not show up as unread after the user leaves.
+ */
+function markSelectedRoomRead(): void {
+    const selectedRoomId: string = namespaceStore.getSelectedRoomId();
+    if (selectedRoomId === ROOM_ID_NONE) {
+        return;
+    }
+
+    for (const namespace of namespaceStore.getNamespaces()) {
+        const room: Room | undefined = namespace.rooms.find((room: Room) => room.id === selectedRoomId);
+        if (room) {
+            const newest: number = room.history.reduce((newest: number, message: Message) => Math.max(newest, message.date), 0);
+            if (newest > 0) {
+                namespaceStore.setLastRead(room.id, newest);
+            }
+            return;
+        }
+    }
 }
 
 export function setSelectedRoomId(roomID: string): void {
+    markSelectedRoomRead();                         // Leaving the current room
     namespaceStore.setSelectedRoomId(roomID);
+    markSelectedRoomRead();                         // Entering the new room
 }
 
 export function clearSelectedRoom(): void {
+    markSelectedRoomRead();
     namespaceStore.setSelectedRoomId(ROOM_ID_NONE);
 }
 

@@ -9,7 +9,19 @@ import type { Message, Room } from "../../types";
  */
 export function saveMessage(message: Message, namespaceId: number): void {
     const room: Room | undefined = namespaceStore.getNamespace(namespaceId).rooms.find((room: Room) => room.id === message.to);
-    room?.history.push(message);
+    if (room) {
+        room.history.push(message);
+        markReadIfSelected(room, message);
+    }
+}
+
+/**
+ * A message that arrives in the room the user is looking at is read at once, so it must not count as unread after the user leaves the room.
+ */
+function markReadIfSelected(room: Room, message: Message): void {
+    if (room.id === namespaceStore.getSelectedRoomId()) {
+        namespaceStore.setLastRead(room.id, message.date);
+    }
 }
 
 /**
@@ -35,4 +47,5 @@ export function saveConversationMessage(message: Message): void {
     }
 
     room.history.push(message);
+    markReadIfSelected(room, message);
 }

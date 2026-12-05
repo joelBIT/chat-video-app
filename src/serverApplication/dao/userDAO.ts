@@ -56,10 +56,17 @@ export async function getAllUsers(): Promise<ChatUser[]> {
 }
 
 /**
- * Online status is updated either when the user signs in or when the user signs out. Therefore, the lastActive property is also updated.
+ * lastActive is when the user was last seen. It is set when the user goes offline, not when the user signs in: at sign-in it must still
+ * hold the end of the previous session, so the client can count the messages that arrived while the user was away. Only the very first
+ * sign-in sets it, because that user has never been offline before.
  */
 export async function updateOnlineStatus(username: string, online: boolean): Promise<void> {
-    await User.updateOne({ username }, { online, lastActive: Date.now() });
+    if (online) {
+        await User.updateOne({ username }, { online: true });
+        await User.updateOne({ username, lastActive: null }, { lastActive: Date.now() });       // null also matches a missing field
+    } else {
+        await User.updateOne({ username }, { online: false, lastActive: Date.now() });
+    }
 }
 
 
