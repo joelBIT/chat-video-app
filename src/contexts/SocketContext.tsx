@@ -1,17 +1,17 @@
-import { createContext, type ReactElement, type ReactNode, useEffect, useState } from "react";
+import { createContext, type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import { session, socket } from "../socket-client";
 import { useMultiplex, useRoom, useUser } from "../hooks";
-import { isSelectedRoom } from "../clientApplication/services/roomService";
+import { getSelectedRoom, isSelectedRoom } from "../clientApplication/services/roomService";
 import { addAllUsers, getSignedOutUser, getUsersInSelectedRoom, resetUsers, saveUser, setCurrentUserID } from "../clientApplication/services/userService";
-import { addNamespaces } from "../clientApplication/services/namespaceService";
-import { resetNamespaces } from "../clientApplication/services/namespaceService";
+import { addNamespaces, isSelectedNamespace, resetNamespaces } from "../clientApplication/services/namespaceService";
 import type { ActionState, Namespace, ChatUser } from "../types";
-import { NAMESPACE_ID_HOME, NAMESPACES, ROOM_ID_NONE, SERVER_ERROR, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../serverApplication/utils/constants";
+import { NAMESPACE_ID_HOME, NAMESPACE_ID_NONE, NAMESPACES, ROOM_ID_NONE, SERVER_ERROR, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../serverApplication/utils/constants";
 
 export interface SocketContextProvider {
     isConnected: boolean;
     errorMessage: string;
-    isReady: boolean;               // Namespaces, users and the signed-in user have been received
+    isReady: boolean;               // Namespaces, users and the signed-in user have been received. Stays true while the connection is being re-established
+    isReconnecting: boolean;        // Signed in, but the connection dropped and Socket.IO is trying to get it back
     logout: () => void;
     connect: (username: string, password: string) => void;
     updateUser: (updatedUser: ChatUser) => Promise<ActionState>;
@@ -23,10 +23,15 @@ export const SocketContext = createContext<SocketContextProvider | undefined>(un
  * This provider handles the interaction with the socket (the main application socket, not the multiplex sockets).
  * The main socket is about connecting/disconnecting to/from the socket server, and related connection issues.
  * After a successful connection the server sends the namespaces to this client (onNamespaces function).
+ *
+ * A dropped connection (network blip, server restart) does not sign the user out: the pages stay as they are and a banner tells that
+ * the client is reconnecting. Socket.IO retries by itself and the main socket signs in again with the stored credentials. The user
+ * only ends up on the sign-in page when the connection cannot come back (the server closed it, or refused the new sign-in).
  */
 export function SocketProvider({ children }: { children: ReactNode }): ReactElement {
     const [isConnected, setIsConnected] = useState<boolean>(false);
     const [isReady, setIsReady] = useState<boolean>(false);
+    const isReadyRef = useRef<boolean>(false);          // The socket handlers below are registered once, so they cannot read the isReady state
     const [errorMessage, setErrorMessage] = useState<string>('');
     const { setUserInformation } = useUser();
     const { setRoomParticipants, changeNamespace, changeSelectedRoom } = useRoom();
@@ -41,9 +46,18 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
             setIsConnected(true);
         }
 
-        function onDisconnect(): void {
+        /**
+         * Only the connection is marked as lost; isReady stays as it is, so the pages, the selected room and the message drafts stay.
+         * Socket.IO retries by itself after a network problem ("transport close", "ping timeout", ...). A disconnect that the server
+         * asked for ("io server disconnect") is never retried, so that one ends the session like a logout.
+         */
+        function onDisconnect(reason: string): void {
             setIsConnected(false);
-            setIsReady(false);
+
+            if (reason === "io server disconnect" && isReadyRef.current) {
+                logout();
+                setErrorMessage("The server closed your connection. Please sign in again.");
+            }
         }
 
         socket.on("connect", onConnect);                        // You connect
@@ -71,11 +85,23 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         };
     }, []);
 
+    function updateReady(ready: boolean): void {
+        isReadyRef.current = ready;
+        setIsReady(ready);
+    }
+
     /**
-     * Get available namespaces from the server. This function is only invoked when the client
-     * connects to the server. A multiplex socket is created for each namespace received from the server.
+     * Get available namespaces from the server. This function is invoked every time the main socket signs in: the first time, and again
+     * after each automatic reconnect. A multiplex socket is created for each namespace received from the server (after a reconnect the
+     * existing ones are connected again).
+     *
+     * First sign in: Home is selected. Reconnect: the data is replaced with the fresh data, but the selected namespace and room are kept,
+     * so the user stays where they were (messages that arrived during the drop are part of the fresh history). The selection is
+     * cleared by itself if the room no longer exists, for example a conversation that never got a message.
      */
     async function onNamespaces(namespaces: Namespace[], user: ChatUser, members: ChatUser[], token: string): Promise<void> {
+        const isFirstSignIn: boolean = isSelectedNamespace(NAMESPACE_ID_NONE);       // Nothing is selected until the first sign in, and again after a logout
+
         session.token = token;                  // Must be set before the multiplex sockets connect
         setCurrentUserID(user.id);
         setUserInformation(user);
@@ -83,14 +109,27 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         addNamespaces(namespaces);
 
         connectMultiplexSockets(namespaces);
-        changeNamespace(NAMESPACE_ID_HOME);              // Set namespace Home (id 0) as default so that these rooms get listed for the client
-        setIsReady(true);
+        if (isFirstSignIn) {
+            changeNamespace(NAMESPACE_ID_HOME);              // Set namespace Home (id 0) as default so that these rooms get listed for the client
+        } else {
+            changeSelectedRoom(getSelectedRoom());           // The room object was replaced by the fresh data; undefined if the room is gone
+            setRoomParticipants(getUsersInSelectedRoom());   // Empty when no room is selected
+        }
+
+        setErrorMessage('');
+        updateReady(true);
     }
 
     /**
-     * Store error message on connection error.
+     * Store error message on connection error. If the server refused the connection (socket.active is false: Socket.IO does not retry
+     * by itself then, for example when the stored credentials no longer work or too many sign-ins were tried), a signed-in user would stay on
+     * a page that never reconnects, so the session ends.
      */
     function onConnectError(error: Error): void {
+        if (!socket.active && isReadyRef.current) {
+            logout();
+        }
+
         setErrorMessage(error.message);
     }
 
@@ -120,7 +159,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
      */
     function logout(): void {
         session.token = "";
-        setIsReady(false);
+        updateReady(false);
 
         disconnectMultiplexSockets();
         socket.disconnect();            // close connection
@@ -177,8 +216,10 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         return await socket.emitWithAck(USER_UPDATED, updatedUser);
     }
 
+    const isReconnecting: boolean = isReady && !isConnected;
+
     return (
-        <SocketContext.Provider value={{ isConnected, errorMessage, isReady, logout, connect, updateUser }}>
+        <SocketContext.Provider value={{ isConnected, errorMessage, isReady, isReconnecting, logout, connect, updateUser }}>
             { children }
         </SocketContext.Provider>
     );

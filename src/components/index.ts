@@ -3,6 +3,7 @@ export * from "./forms/LoginForm";
 export * from "./forms/RegisterForm";
 export * from "./headers/Header";
 export * from "./headers/MobileHeader";
+export * from "./headers/ReconnectBanner";
 export * from "./headers/Tabs";
 export * from "./Message";
 export * from "./modals/AnswerCallModal";
