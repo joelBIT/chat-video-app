@@ -17,7 +17,7 @@ export interface RoomContextProvider {
     changeNamespace: (namespaceID: number) => void;
     changeSelectedRoom: (room: Room | undefined) => void;
     createPrivateRoom: (recipient: ChatUser) => Promise<void>;
-    createGameRoom: (roomName: string, privateRoom: boolean, password: string) => void;
+    createGameRoom: (roomName: string, privateRoom: boolean, password: string) => Promise<ActionState>;
     joinPrivateRoom: (room: Room, password: string) => Promise<ActionState>;
 }
 
@@ -98,10 +98,17 @@ export function RoomProvider({ children }: { children: ReactNode }): ReactElemen
 
     /**
      * Create a new room in the "Games" namespace (id 2). The room ID is not set because the room will get a unique ID on the server when persisted.
+     * Resolves with the server's answer, so the caller can show why the room was not created (e.g., the name is taken). The new room itself
+     * arrives through the UPDATE_ROOMS event. No answer within 5 seconds counts as a failure.
      */
-    function createGameRoom(roomName: string, isPrivateRoom: boolean, password: string): void {
+    async function createGameRoom(roomName: string, isPrivateRoom: boolean, password: string): Promise<ActionState> {
         const room: Room = {id: "", name: roomName, namespaceId: NAMESPACE_ID_GAMES, private: isPrivateRoom, members: [], history: []};
-        multiplexSockets[NAMESPACE_ID_GAMES].emit(CREATE_ROOM, room, password);
+
+        try {
+            return await multiplexSockets[NAMESPACE_ID_GAMES].timeout(5000).emitWithAck(CREATE_ROOM, room, password);
+        } catch {
+            return { success: false, message: "The room was not created: the server did not respond." };
+        }
     }
 
     /**

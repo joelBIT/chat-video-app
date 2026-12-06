@@ -94,6 +94,7 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
                 className="register-input" 
                 placeholder="Repeat Password" 
                 name="passwordRepeat"
+                type="password"
                 value={passwordRepeat}
                 onChange={event => setPasswordRepeat(event.target.value)} 
                 autoComplete="new-password"

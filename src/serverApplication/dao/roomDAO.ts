@@ -23,7 +23,7 @@ export async function saveRoom(room: Room, password: string): Promise<Room> {
         return mapDatabaseRoom(result);
     }
 
-    throw new AppError(`Room with name ${room.name} already exist`, 400);
+    throw new AppError(`A room with the name ${room.name} already exists.`, 400);
 }
 
 /**

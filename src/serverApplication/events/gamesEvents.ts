@@ -1,4 +1,5 @@
 import { Server } from "socket.io";
+import mongoose from "mongoose";
 import { addUserToRoom, isCorrectPassword, isMember, removeUserFromRoom } from "../services/roomService";
 import type { ActionState, Room } from "../../types";
 import type { ISocket } from "../interfaces";
@@ -8,6 +9,7 @@ import { getMessagesByRoomId, saveMessage } from "../dao/messageDAO";
 import { buildMessage } from "../utils/messages";
 import { isLockedOut, registerFailure } from "../utils/rateLimit";
 import { safeOn, sendAck } from "../utils/safeSocket";
+import { AppError } from "../errors/AppError";
 
 /**
  * Initialize events that are specific to the "Games" namespace (id 2).
@@ -21,12 +23,12 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
             return;
         }
 
-        safeOn(socket, CREATE_ROOM, async (room: Room, password: unknown) => {
+        safeOn(socket, CREATE_ROOM, async (room: Room, password: unknown, ackCallback: unknown) => {
             if (typeof room?.name !== "string" || typeof room.private !== "boolean" || typeof password !== "string") {
-                return;
+                return sendAck(ackCallback, false, "The room is not valid.");
             }
             if (room.private && password.length === 0) {
-                return;
+                return sendAck(ackCallback, false, "A private room must have a password.");
             }
 
             try {
@@ -37,8 +39,10 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
 
                 socket.join(persistedRoom.id);
                 io.of(NAMESPACE_GAMES_ENDPOINT).emit(UPDATE_ROOMS, persistedRoom);
+                sendAck(ackCallback, true, "Room created.");
             } catch (error) {
                 console.log(error);
+                sendAck(ackCallback, false, createRoomErrorMessage(error));
             }
         });
 
@@ -116,4 +120,22 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
             io.of(NAMESPACE_GAMES_ENDPOINT).emit(USER_LEFT, roomID, userID, NAMESPACE_ID_GAMES);
         });
     });
+}
+
+/**
+ * The message the user sees when a room could not be created. Only problems the user can fix are explained (a name that is taken, too
+ * short or too long); everything else stays in the log.
+ */
+function createRoomErrorMessage(error: unknown): string {
+    if (error instanceof mongoose.Error.ValidationError) {
+        return Object.values(error.errors)[0]?.message ?? "The room is not valid.";
+    }
+    if (error instanceof AppError && error.statusCode === 400) {
+        return error.message;
+    }
+    if ((error as { code?: number }).code === 11000) {            // Two rooms with the same name at the same moment: the unique index decides
+        return "A room with that name already exists.";
+    }
+
+    return "The room could not be created.";
 }
