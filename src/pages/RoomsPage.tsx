@@ -12,7 +12,7 @@ import "./RoomsPage.css";
  */
 export default function RoomsPage(): ReactElement {
     const { isReady } = useSocket();
-    const { roomParticipants } = useRoom();
+    const { roomParticipants, selectedRoom } = useRoom();
 
     if (!isReady) {
         return <Navigate to={HOME_URL} replace />;
@@ -26,7 +26,8 @@ export default function RoomsPage(): ReactElement {
                 <MobileHeader isDmNamespace={true} />
                 
                 <ConversationList />
-                <ConversationChat />
+                {/* The key remounts the chat when another conversation is selected, so a draft or send error never carries over to it. */}
+                <ConversationChat key={selectedRoom?.id} />
             </main>
         )
     }
@@ -38,7 +39,8 @@ export default function RoomsPage(): ReactElement {
             <MobileHeader isDmNamespace={false} />
 
             <RoomList />
-            <RoomChat />
+            {/* The key remounts the chat when another room is selected, so a draft or send error never carries over to it. */}
+            <RoomChat key={selectedRoom?.id} />
 
             {
                 roomParticipants?.length === 0 ? <></> : <UserList />
