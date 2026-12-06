@@ -12,6 +12,7 @@ import {initializeCommonEvents} from "./src/serverApplication/events/commonEvent
 import {initializeMainNamespaceEvents} from "./src/serverApplication/events/mainEvents.ts";
 import {initializeWebRtcEvents} from "./src/serverApplication/events/webRtcEvents.ts";
 import userRouter from "./src/serverApplication/routes/userRoutes.ts";
+import { AppError } from "./src/serverApplication/errors/AppError.ts";
 import type { ActionState } from './src/types.ts';
 
 dotenv.config({ path: './config.env' });
@@ -31,16 +32,36 @@ app.all('/{*path}', async (req, res) => {
     res.redirect(`https://${req.get('host')}`);
 });
 
-app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {      // Global error handling
-    console.log(err.stack);
-    err.statusCode = err.statusCode || 500;
+/**
+ * The HTTP status of an error from a middleware (e.g. the body parser sets 400 or 413). An error without a valid error status is a 500.
+ */
+function statusOf(error: unknown): number {
+    const { status, statusCode } = (error ?? {}) as { status?: unknown, statusCode?: unknown };
+    const code: unknown = typeof statusCode === "number" ? statusCode : status;
 
-    const response: ActionState = {
-        success: err.success || false,
-        message: err.message
+    return typeof code === "number" && code >= 400 && code < 600 ? code : 500;
+}
+
+// Global error handling. Only the message of an AppError is written for the user. Any other error (a database error, a bug, a malformed request
+// body) is logged in full, and the client gets a generic message, so internals such as database details or stack traces are never exposed.
+app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) {
+        return next(err);               // The response has already started: let Express close the connection
     }
 
-    res.status(err.statusCode).json(response);
+    if (err instanceof AppError) {
+        const response: ActionState = { success: false, message: err.message };
+        res.status(err.statusCode).json(response);
+        return;
+    }
+
+    console.log(err);
+    const status: number = statusOf(err);
+    const response: ActionState = {
+        success: false,
+        message: status < 500 ? "The request could not be processed." : "Something went wrong. Please try again later."
+    };
+    res.status(status).json(response);
 });
 
 const CERT_DIR: string = process.env.CERTIFICATE_LOCATION ?? '.';
