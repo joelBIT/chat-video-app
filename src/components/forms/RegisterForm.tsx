@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type SubmitEvent, type ReactElement } from "react";
 import type { ActionState } from "../../types";
 import { REGISTER_ENDPOINT } from "../../serverApplication/utils/constants";
 
@@ -12,6 +12,21 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
     const [response, setResponse] = useState<ActionState>({message: '', success: false});
     const [isSubmitting, setIsSubmitting] = useState<boolean>(false);           // Drives the disabled button
     const submitting = useRef<boolean>(false);                                  // Synchronous guard against double submits
+
+    /**
+     * Runs when the button is clicked and when the user presses Enter in one of the inputs (both submit the form).
+     * The browser does not start a submit while the submit button is disabled, but the check is repeated here
+     * so the form never registers with empty fields.
+     */
+    function handleSubmit(event: SubmitEvent<HTMLFormElement>): void {
+        event.preventDefault();             // Do not let the browser post the form and reload the page
+
+        if (username.length < 1 || password.length < 1 || passwordRepeat.length < 1) {
+            return;
+        }
+
+        void register();
+    }
 
     async function register(): Promise<void> {
         if (submitting.current) {
@@ -51,7 +66,7 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
     }
 
     return (
-        <form id="registerForm" method="post">
+        <form id="registerForm" onSubmit={handleSubmit}>
             <h1 className="registerForm-heading"> Registration </h1>
             <p className="register-text"> Password must be at least 6 characters. </p>
 
@@ -86,8 +101,7 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
             
             <button 
                 className="app-button" 
-                type="button"
-                onClick={register} 
+                type="submit"
                 disabled={isSubmitting || username.length < 1 || password.length < 1 || passwordRepeat.length < 1}
             > 
                 Register

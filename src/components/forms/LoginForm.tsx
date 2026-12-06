@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useState, type SubmitEvent, type ReactElement } from "react";
 import { useSocket } from "../../hooks";
 
 export function LoginForm({close}: {close: () => void}): ReactElement {
@@ -6,8 +6,23 @@ export function LoginForm({close}: {close: () => void}): ReactElement {
     const [password, setPassword] = useState<string>('');
     const { connect, errorMessage } = useSocket();
 
+    /**
+     * Runs when the button is clicked and when the user presses Enter in one of the inputs (both submit the form).
+     * The browser does not start a submit while the submit button is disabled, but the check is repeated here
+     * so the form never signs in with empty fields.
+     */
+    function signIn(event: SubmitEvent<HTMLFormElement>): void {
+        event.preventDefault();             // Do not let the browser post the form and reload the page
+
+        if (username.length < 1 || password.length < 1) {
+            return;
+        }
+
+        connect(username, password);
+    }
+
     return (
-        <form id="loginForm" method="post">
+        <form id="loginForm" onSubmit={signIn}>
             <h1 className="loginForm-heading"> Sign in </h1>
 
             <input 
@@ -31,8 +46,7 @@ export function LoginForm({close}: {close: () => void}): ReactElement {
             
             <button 
                 className="app-button" 
-                type="button"
-                onClick={() => connect(username, password)} 
+                type="submit"
                 disabled={username.length < 1 || password.length < 1}
             > 
                 Sign in
