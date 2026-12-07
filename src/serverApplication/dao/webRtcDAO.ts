@@ -6,8 +6,24 @@ import { assertString } from "../utils/validate";
 const NEWEST_FIRST = { createdAt: -1 } as const;
 const MAX_ICE_CANDIDATES = 100;         // Stored per side of a call. A real call sends a few dozen at most; the cap keeps the offer document small.
 
-export async function saveOffer(offer: Offer): Promise<void> {
-    await OfferSchema.create(offer);            // Errors propagate: do not announce an offer that was not saved
+/**
+ * Saves the offer, but only if neither the caller nor the callee is part of another offer. The unique index on "participants" (see
+ * offerSchema) decides, atomically, so two calls that start at the same moment cannot both be saved.
+ *
+ * @returns     false if the caller or the callee is already part of another offer (nothing is saved then). Any other error propagates:
+ *              do not announce an offer that was not saved.
+ */
+export async function saveOffer(offer: Offer): Promise<boolean> {
+    try {
+        await OfferSchema.create({ ...offer, participants: [offer.offererUserName, offer.answererUserName] });
+        return true;
+    } catch (error) {
+        if ((error as { code?: number }).code === 11000) {
+            return false;
+        }
+
+        throw error;
+    }
 }
 
 export async function getOfferByOffererUsername(offererUserName: string): Promise<Offer> {
@@ -116,8 +132,10 @@ export async function deleteUnansweredOffer(offererUserName: string, answererUse
 }
 
 /**
- * Offers cannot survive a server restart: every call ended with the old process.
+ * Called once on startup. Offers cannot survive a server restart: every call ended with the old process. The unique index that keeps a
+ * user in one offer at a time is created here, and awaited, so no offer is saved before it exists.
  */
-export async function deleteAllOffers(): Promise<void> {
+export async function initializeOffers(): Promise<void> {
     await OfferSchema.deleteMany({});
+    await OfferSchema.createIndexes();
 }

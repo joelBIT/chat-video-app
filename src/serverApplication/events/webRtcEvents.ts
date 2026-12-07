@@ -4,7 +4,7 @@ import { ANSWER_RESPONSE, DENY_CALL, END_CALL, NAMESPACE_DM_ENDPOINT, NEW_ANSWER
     SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER, USER_UPDATED } from "../utils/constants";
 import type { ChatUser, Offer } from "../../types";
 import type { ISocket } from "../interfaces";
-import { addAnswererIceCandidate, addOfferIceCandidate, deleteAllOffers, deleteOffersByOfferer, deleteOffersByParticipant, deleteUnansweredOffer, 
+import { addAnswererIceCandidate, addOfferIceCandidate, initializeOffers, deleteOffersByOfferer, deleteOffersByParticipant, deleteUnansweredOffer, 
     findOfferByParticipant, getOfferByOffererUsername, saveAnswer, saveOffer } from "../dao/webRtcDAO";
 import { findUserByUsername, updateInCallStatus } from "../dao/userDAO";
 
@@ -12,8 +12,8 @@ import { findUserByUsername, updateInCallStatus } from "../dao/userDAO";
  * Initializes events related to WebRTC. WebRTC is only used in namespace 1 (DMs).
  */
 export async function initializeWebRtcEvents(io: Server): Promise<void> {
-    await deleteAllOffers();
-    
+    await initializeOffers();
+
     io.of(NAMESPACE_DM_ENDPOINT).on("connection", (socket: ISocket) => {
         const username = socket.username;
         if (!username) {
@@ -42,7 +42,8 @@ export async function initializeWebRtcEvents(io: Server): Promise<void> {
                     return reply(ackFunction, false, `${callee.username} is offline.`);
                 }
 
-                // An offer row exists while a call rings and while it is ongoing, so it tells who is busy.
+                // An offer row exists while a call rings and while it is ongoing, so it tells who is busy. These checks give the user a clear
+                // reason, but they cannot be the guard: another call can start between them and the save below. The guard is saveOffer.
                 const callerOffer: Offer | null = await findOfferByParticipant(username);
                 if (callerOffer?.answer) {
                     return reply(ackFunction, false, "You are already in a call.");
@@ -76,7 +77,18 @@ export async function initializeWebRtcEvents(io: Server): Promise<void> {
                     answererIceCandidates: [],
                     video
                 };
-                await saveOffer(offer);
+                if (!(await saveOffer(offer))) {
+                    // The caller or the callee got into another offer after the checks above (two users calling each other at the same
+                    // moment, or two callers ringing the same user). Nothing was saved. Say who is the problem.
+                    const current: Offer | null = await findOfferByParticipant(username);
+                    if (current?.answererUserName === username) {
+                        return reply(ackFunction, false, "You have an incoming call.");
+                    }
+                    if (current?.offererUserName === username) {
+                        return reply(ackFunction, false, "You are already in a call.");
+                    }
+                    return reply(ackFunction, false, `${callee.username} is busy.`);
+                }
 
                 updateUserStatus(io, username, true);
                 io.of(NAMESPACE_DM_ENDPOINT).to(callee.id).emit(NEW_OFFER_AWAITING, offer);
