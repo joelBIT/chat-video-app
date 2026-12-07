@@ -16,7 +16,7 @@ export function ReconnectBanner(): ReactElement | null {
 
     return (
         <section id="reconnectBanner" role="status" aria-live="polite">
-            <p className="reconnect-text"> Connection lost. Trying to reconnect… </p>
+            <p className="reconnect-text"> Connection lost. Trying to reconnect... </p>
         </section>
     );
 }

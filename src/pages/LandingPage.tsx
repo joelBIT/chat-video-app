@@ -20,8 +20,8 @@ export default function LandingPage(): ReactElement {
     if (isResuming) {
         return (
             <main id="landingPage">
-                <p role="status"> Restoring your session… </p>
-                <button type="button" onClick={logout}> Sign in again </button>
+                <p role="status" className="restoring-text"> Restoring your session... </p>
+                <button type="button" onClick={logout} className="app-button"> Sign in again </button>
             </main>
         );
     }
