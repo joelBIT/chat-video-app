@@ -3,10 +3,21 @@ import { ROOM_NAME_ANNOUNCEMENTS, ROOM_NAME_GENERAL, ROOM_NAME_LOBBY, ROOM_NAME_
 import { PasswordManager } from '../utils/passwordManager';
 import { addUserToRoom } from './roomService';
 
+/**
+ * Compared against when the username does not exist, so that an unknown user costs one scrypt run just like a known one. Without it the
+ * login for an unknown name returns noticeably faster, which tells an attacker which usernames are registered. Computed once, on first use.
+ */
+let dummyHash: Promise<string> | undefined;
+
 export async function isCorrectPassword(username: string, password: string): Promise<boolean> {
     try {
-        const hashedPassword = await getHashedPasswordForUsername(username);
-console.log(JSON.stringify(username), hashedPassword.length, hashedPassword.includes('.'));
+        const hashedPassword: string = await getHashedPasswordForUsername(username);
+        if (!hashedPassword) {
+            dummyHash ??= PasswordManager.toHash("unknown user");
+            await PasswordManager.compare(await dummyHash, password);
+            return false;
+        }
+
         return await PasswordManager.compare(hashedPassword, password);
     } catch (error) {
         console.log(error);
