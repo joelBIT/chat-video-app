@@ -1,6 +1,6 @@
 import { Server } from "socket.io";
 import mongoose from "mongoose";
-import { addUserToRoom, isCorrectPassword, isMember, removeUserFromRoom } from "../services/roomService";
+import { addUserToRoom, isCorrectPassword, isMember, removeUserFromRoom, roomForUser } from "../services/roomService";
 import type { ActionState, Room } from "../../types";
 import type { ISocket } from "../interfaces";
 import { CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, isCommonRoom, LEAVE_ROOM, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_ID_GAMES, UPDATE_CUSTOM_GAME_ROOM, UPDATE_ROOMS, USER_JOINED, USER_LEFT } from "../utils/constants";
@@ -37,8 +37,10 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
                 await addUserToRoom(userID, persistedRoom.name);        // The creator is the first member
                 persistedRoom.members = [userID];
 
+                // Everyone gets the new room, but only the creator is told who its member is (the members of a private room are hidden).
                 socket.join(persistedRoom.id);
-                io.of(NAMESPACE_GAMES_ENDPOINT).emit(UPDATE_ROOMS, persistedRoom);
+                socket.broadcast.emit(UPDATE_ROOMS, roomForUser(persistedRoom, null));
+                socket.emit(UPDATE_ROOMS, persistedRoom);
                 sendAck(ackCallback, true, "Room created.");
             } catch (error) {
                 console.log(error);
@@ -102,7 +104,7 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
 
                 socket.join(roomID);
                 await addUserToRoom(userID, room.name);
-                io.of(NAMESPACE_GAMES_ENDPOINT).emit(USER_JOINED, roomID, userID, NAMESPACE_ID_GAMES);
+                announce(io, socket, USER_JOINED, room, userID);
                 reply({ success: true, message: "Joined room." });
             } catch (error) {
                 console.log(error);
@@ -115,11 +117,33 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
                 return;
             }
 
+            // The room is needed to know who may be told. For an unknown ID this throws (safeOn logs it), so nothing is announced for it,
+            // and a room of another namespace cannot be left from here.
+            const room: Room = await getRoomByID(roomID);
+            if (room.namespaceId !== NAMESPACE_ID_GAMES) {
+                return;
+            }
+
             socket.leave(roomID);
             await removeUserFromRoom(userID, roomID);
-            io.of(NAMESPACE_GAMES_ENDPOINT).emit(USER_LEFT, roomID, userID, NAMESPACE_ID_GAMES);
+            announce(io, socket, USER_LEFT, room, userID);
         });
     });
+}
+
+/**
+ * Tells clients that a user joined or left a room. Who is in a private room is only for its members: they get the event through the
+ * socket room (and so does the user itself, who may just have left that socket room, hence its own socket). Everything about a public
+ * room goes to the whole namespace.
+ */
+function announce(io: Server, socket: ISocket, event: string, room: Room, userID: string): void {
+    const namespace = io.of(NAMESPACE_GAMES_ENDPOINT);
+
+    if (room.private) {
+        namespace.to(room.id).to(socket.id).emit(event, room.id, userID, NAMESPACE_ID_GAMES);
+    } else {
+        namespace.emit(event, room.id, userID, NAMESPACE_ID_GAMES);
+    }
 }
 
 /**

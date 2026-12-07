@@ -1,10 +1,10 @@
-import type { ChatUser, Message, Namespace } from "../../types";
+import type { ChatUser, Message, Namespace, Room } from "../../types";
 import { NAMESPACE_ID_DM, NAMESPACE_ID_GAMES, NAMESPACE_ID_HOME } from "../utils/constants";
 import { findUserById } from "../dao/userDAO";
 import { getConversationsByUserID } from "../dao/messageDAO";
 import { getPrivateConversation } from "./messageService";
 import { findNamespaceById } from "../dao/namespaceDAO";
-import { addMessageHistoryToRooms } from "./roomService";
+import { addMessageHistoryToRooms, roomForUser } from "./roomService";
 
 /**
  * Send back namespaces with rooms, members and message history to a client when the client connects.
@@ -37,7 +37,8 @@ export async function getDataForUser(userID: string): Promise<Namespace[]> {
     }
 
     const gamesNamespace: Namespace = await findNamespaceById(NAMESPACE_ID_GAMES);
-    gamesNamespace.rooms = await addMessageHistoryToRooms(gamesNamespace.rooms, userID);
+    const gamesRooms: Room[] = await addMessageHistoryToRooms(gamesNamespace.rooms, userID);        // Needs the real members to decide who may read
+    gamesNamespace.rooms = gamesRooms.map((room: Room) => roomForUser(room, userID));               // Then the members of private rooms are hidden from non-members
 
     return [homeNamespace, dmNamespace, gamesNamespace];
 }

@@ -5,6 +5,21 @@ import { isCommonRoom } from "../utils/constants";
 import { PasswordManager } from "../utils/passwordManager";
 
 /**
+ * The room as it may be shown to a user: the members of a private room are only shown to its own members. For anyone else the list is
+ * empty, which is also all that a non-member needs, because the client only asks whether the user itself is in the list. A public room
+ * is shown as it is. Does not change the room it is given.
+ *
+ * @param userID    the user the room is meant for, or null for a user that is not a member (and must not learn who is)
+ */
+export function roomForUser(room: Room, userID: string | null): Room {
+    if (room.private && (userID === null || !room.members.includes(userID))) {
+        return { ...room, members: [] };
+    }
+
+    return room;
+}
+
+/**
  * @returns     true if userID is member of room with ID roomID
  */
 export async function isMember(userID: string, roomID: string): Promise<boolean> {
