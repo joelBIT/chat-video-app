@@ -7,11 +7,13 @@ import { verifyToken } from "../utils/sessionToken";
 import { findUserById, findUserByUsername } from "../dao/userDAO";
 import type { ChatUser } from "../../types";
 import { ERROR_CODE_RATE_LIMITED, MAX_PASSWORD_LENGTH, MAX_USERNAME_LENGTH, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, SESSION_REPLACED } from "../utils/constants";
-import { passwordProblem } from "../utils/validate";
+import { passwordProblem, usernameProblem } from "../utils/validate";
 import { limitEvents } from "../utils/safeSocket";
 import { clientKey, isLoginBlocked, isRegisterBlocked, recordLoginAttempt, recordLoginSuccess, recordRegisterAttempt } from "../utils/rateLimit";
 
 
+
+const DM_EVENTS_PER_SECOND = 100;           // The other namespaces use the default of limitEvents (30)
 
 /**
  * Every custom namespace requires the signed token that the server sent to the client after a successful login.
@@ -20,7 +22,10 @@ import { clientKey, isLoginBlocked, isRegisterBlocked, recordLoginAttempt, recor
 export function authenticateNamespaces(io: Server): void {
     [NAMESPACE_HOME_ENDPOINT, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT].forEach((endpoint: string) => {
         io.of(endpoint).use(async (socket: ISocket, next) => {
-            limitEvents(socket);
+            // A call sends one event per ICE candidate, all within about a second. A machine with many network interfaces (VPN, Docker, IPv6)
+            // can come close to the default limit, and a dropped candidate fails the call. The number of candidates stored per call is capped
+            // in webRtcDAO, so the higher limit does not let a client fill the database.
+            limitEvents(socket, endpoint === NAMESPACE_DM_ENDPOINT ? DM_EVENTS_PER_SECOND : undefined);
             const userID = verifyToken(socket.handshake.auth?.token);
             if (!userID) {
                 return next(new Error("Not authenticated."));
@@ -49,6 +54,10 @@ export function login(io: Server): void {
     io.use(async (socket: ISocket, next) => {
         limitEvents(socket, 10);
 
+        if (typeof socket.handshake.auth?.token === "string") {
+            return resumeSession(io, socket, socket.handshake.auth.token, next);
+        }
+
         const { username, password } = socket.handshake.auth ?? {};
         if (typeof username !== "string" || typeof password !== "string" || !username || !password
             || username.length > MAX_USERNAME_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
@@ -73,24 +82,50 @@ export function login(io: Server): void {
         recordLoginSuccess(ip, username);       // A correct password gives the budget back
 
         try {
-            const user: ChatUser = await findUserByUsername(username);
-            const previousSockets = await io.in(user.id).fetchSockets();
-
-            socket.userID = user.id;                    // Set permanent user ID on the socket (since socket IDs change every connection)
-            socket.username = user.username;
-            socket.join(user.id);                       // Joined BEFORE the old sockets are closed, so their disconnect handlers see that the user is still online
-
-            previousSockets.forEach((previous) => {
-                previous.emit(SESSION_REPLACED);
-                previous.disconnect();                  // Not disconnect(true): that would close the whole shared connection and make the old client reconnect
-            });
-
+            await startSession(io, socket, await findUserByUsername(username));
             return next();
         } catch (error) {
             console.log(error);
         }
 
         return next(new Error(`Could not sign in ${username}.`));
+    });
+}
+
+/**
+ * Signs a user in again with the signed token that the client keeps in sessionStorage, so a page refresh does not sign the user out.
+ * The token is what the server handed out after a password sign in; nothing about it can be guessed, so this does not count against the
+ * sign-in limits (a restart or a refresh of many clients behind one address must not lock them out). The user must still exist.
+ */
+async function resumeSession(io: Server, socket: ISocket, token: string, next: (error?: Error) => void): Promise<void> {
+    const userID: string | null = verifyToken(token);
+    if (!userID) {
+        return next(new Error("Your session has expired. Please sign in again."));
+    }
+
+    try {
+        await startSession(io, socket, await findUserById(userID));
+        return next();
+    } catch (error) {
+        console.log(error);
+    }
+
+    next(new Error("Could not resume your session. Please sign in again."));
+}
+
+/**
+ * The user is signed in on this socket. A user has one live session: the older sockets of the user are told that they were replaced.
+ */
+async function startSession(io: Server, socket: ISocket, user: ChatUser): Promise<void> {
+    const previousSockets = await io.in(user.id).fetchSockets();
+
+    socket.userID = user.id;                    // Set permanent user ID on the socket (since socket IDs change every connection)
+    socket.username = user.username;
+    socket.join(user.id);                       // Joined BEFORE the old sockets are closed, so their disconnect handlers see that the user is still online
+
+    previousSockets.forEach((previous) => {
+        previous.emit(SESSION_REPLACED);
+        previous.disconnect();                  // Not disconnect(true): that would close the whole shared connection and make the old client reconnect
     });
 }
 
@@ -103,7 +138,7 @@ export function checkBody(req: express.Request, _res: express.Response, next: ex
         return next(new AppError("Username and password must be supplied.", 400));
     }
 
-    const problem: string | null = passwordProblem(password);
+    const problem: string | null = usernameProblem(username) ?? passwordProblem(password);
     if (problem) {
         return next(new AppError(problem, 400));
     }

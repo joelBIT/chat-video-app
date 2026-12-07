@@ -11,6 +11,7 @@ export interface SocketContextProvider {
     isConnected: boolean;
     errorMessage: string;
     isReady: boolean;               // Namespaces, users and the signed-in user have been received. Stays true while the connection is being re-established
+    isResuming: boolean;            // A stored session is being resumed after a page load; not ready yet, but also not signed out
     isReconnecting: boolean;        // Signed in, but the connection dropped and Socket.IO is trying to get it back
     logout: () => void;
     connect: (username: string, password: string) => void;
@@ -32,6 +33,8 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
     const [isConnected, setIsConnected] = useState<boolean>(false);
     const [isReady, setIsReady] = useState<boolean>(false);
     const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);       // Pending sign-in retry after a rate limit
+    const [isResuming, setIsResuming] = useState<boolean>(() => session.token !== "");        // A token from before a page refresh
+    const isResumingRef = useRef<boolean>(session.token !== "");
     const isReadyRef = useRef<boolean>(false);          // The socket handlers below are registered once, so they cannot read the isReady state
     const [errorMessage, setErrorMessage] = useState<string>('');
     const { setUserInformation } = useUser();
@@ -72,6 +75,11 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         socket.on(SESSION_REPLACED, onSessionReplaced);
         socket.io.on("reconnect", onReconnect);     // Manager event
 
+        if (session.token && !socket.connected) {
+            socket.auth = (callback: (auth: object) => void) => callback({ token: session.token });        // Read on every (re)connect: the token is replaced at each sign in
+            socket.connect();
+        }
+
         return () => {
             socket.off("connect", onConnect);
             socket.off(NAMESPACES, onNamespaces);
@@ -89,6 +97,12 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
     function updateReady(ready: boolean): void {
         isReadyRef.current = ready;
         setIsReady(ready);
+        updateResuming(false);          // Either the session is resumed, or it is over
+    }
+
+    function updateResuming(resuming: boolean): void {
+        isResumingRef.current = resuming;
+        setIsResuming(resuming);
     }
 
     /**
@@ -127,6 +141,12 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
      * a page that never reconnects, so the session ends.
      */
     function onConnectError(error: Error & { data?: { code?: string } }): void {
+        if (!socket.active && isResumingRef.current) {
+            logout();                           // The stored session is no longer valid (expired, or the user is gone): back to the sign-in page
+            setErrorMessage(error.message);
+            return;
+        }
+
         if (!socket.active && isReadyRef.current) {
             if (error.data?.code === ERROR_CODE_RATE_LIMITED) {
                 retryAfterRateLimit();          // Not a refusal of this user: many clients behind one address reconnect at the same time
@@ -245,7 +265,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
     const isReconnecting: boolean = isReady && !isConnected;
 
     return (
-        <SocketContext.Provider value={{ isConnected, errorMessage, isReady, isReconnecting, logout, connect, updateUser }}>
+        <SocketContext.Provider value={{ isConnected, errorMessage, isReady, isResuming, isReconnecting, logout, connect, updateUser }}>
             { children }
         </SocketContext.Provider>
     );

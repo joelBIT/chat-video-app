@@ -11,8 +11,12 @@ import "./RoomsPage.css";
  * Page containing the namespace menu and list of rooms (including the chat of the selected room).
  */
 export default function RoomsPage(): ReactElement {
-    const { isReady } = useSocket();
+    const { isReady, isResuming } = useSocket();
     const { roomParticipants, selectedRoom } = useRoom();
+
+    if (isResuming) {
+        return <main id="roomsPage"><p role="status"> Restoring your session… </p></main>;          // After a page refresh: do not send the user to the sign-in page
+    }
 
     if (!isReady) {
         return <Navigate to={HOME_URL} replace />;

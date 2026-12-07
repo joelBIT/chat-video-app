@@ -11,12 +11,21 @@ import "./LandingPage.css";
  */
 export default function LandingPage(): ReactElement {
     const [showRegisterForm, setShowRegisterForm] = useState<boolean>(false);
-    const { isReady } = useSocket();
+    const { isReady, isResuming, logout } = useSocket();
 
     if (isReady) {
         return <Navigate to={ROOMS_URL} replace />;
     }
-    
+
+    if (isResuming) {
+        return (
+            <main id="landingPage">
+                <p role="status"> Restoring your session… </p>
+                <button type="button" onClick={logout}> Sign in again </button>
+            </main>
+        );
+    }
+
     return (
         <main id="landingPage">            
             {
