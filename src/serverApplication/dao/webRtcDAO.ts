@@ -4,6 +4,7 @@ import { AppError } from "../errors/AppError";
 import { assertString } from "../utils/validate";
 
 const NEWEST_FIRST = { createdAt: -1 } as const;
+const MAX_ICE_CANDIDATES = 100;         // Stored per side of a call. A real call sends a few dozen at most; the cap keeps the offer document small.
 
 export async function saveOffer(offer: Offer): Promise<void> {
     await OfferSchema.create(offer);            // Errors propagate: do not announce an offer that was not saved
@@ -56,13 +57,13 @@ export async function saveAnswer(offererUserName: string, answererUserName: stri
 }
 
 /**
- * Atomically appends a candidate from the caller. Returns the offer after the update (null if none exists).
+ * Atomically appends a candidate from the caller (at most MAX_ICE_CANDIDATES are kept). Returns the offer after the update (null if none exists).
  */
 export async function addOfferIceCandidate(offererUserName: string, candidate: RTCIceCandidateInit): Promise<Offer | null> {
     assertString(offererUserName, "offererUserName");
     const updated = await OfferSchema.findOneAndUpdate(
         { offererUserName },
-        { $push: { offerIceCandidates: candidate } },
+        { $push: { offerIceCandidates: { $each: [candidate], $slice: MAX_ICE_CANDIDATES } } },          // A positive $slice keeps the first ones
         { sort: NEWEST_FIRST, returnDocument: "after" }
     );
 
@@ -73,7 +74,7 @@ export async function addAnswererIceCandidate(answererUserName: string, candidat
     assertString(answererUserName, "answererUserName");
     const updated = await OfferSchema.findOneAndUpdate(
         { answererUserName },
-        { $push: { answererIceCandidates: candidate } },
+        { $push: { answererIceCandidates: { $each: [candidate], $slice: MAX_ICE_CANDIDATES } } },
         { sort: NEWEST_FIRST, returnDocument: "after" }
     );
 

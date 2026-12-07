@@ -6,7 +6,7 @@ import { getSelectedRoom, isSelectedRoom, removeRoom, saveRoom } from "../client
 import { addUserToRoom, getUsersInSelectedRoom, removeUserFromRoom } from "../clientApplication/services/userService";
 import { saveConversationMessage, saveMessage } from "../clientApplication/services/messageService";
 import { isSelectedNamespace } from "../clientApplication/services/namespaceService";
-import { addAnswer, addNewIceCandidate, answerOffer, call, closeVideoCall, ERROR_CALL_UNAVAILABLE, hasActiveCall } from "../clientApplication/services/webRtcService";
+import { addAnswer, addNewIceCandidate, answerOffer, call, closeVideoCall, ERROR_CALL_UNAVAILABLE, hasActiveCall, setConnectionFailedHandler } from "../clientApplication/services/webRtcService";
 import type { Message, Namespace, Offer, Room } from "../types";
 import { ANSWER_RESPONSE, CHAT_MESSAGE, DENY_CALL, END_CALL, NAMESPACE_ID_DM, NEW_OFFER_AWAITING, 
     NEW_OFFER_CANCELLED, PRIVATE_MESSAGE, RECEIVED_ICE_CANDIDATE_FROM_SERVER, ROOM_ID_NONE, 
@@ -56,6 +56,13 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
         const timeout = setTimeout(() => setCallError(''), 6000);
         return () => clearTimeout(timeout);
     }, [callError]);
+
+    // webRtcService reports a media connection that failed or never came up (the sockets can still be fine). Registered once: the handler
+    // only uses module state and state setters, so it does not go stale.
+    useEffect(() => {
+        setConnectionFailedHandler(onConnectionFailed);
+        return () => setConnectionFailedHandler(null);
+    }, []);
 
     // An unanswered call is withdrawn after RING_TIMEOUT_MS. The timer exists only while this client is calling and the call has not
     // been answered, so any answer, denial or hangup (which change these values) stops it.
@@ -130,6 +137,18 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
         setIsCalling(false);
         setOffers([]);
         setRemoteUsername('');
+    }
+
+    /**
+     * The media connection of the call failed or never came up, while the sockets are still connected. Without this the call would stay on
+     * "In a call" for ever, and the server would keep both users as "in a call". END_CALL makes the server tell the other party and clear
+     * the "in a call" status of both users, like a hangup. This function only uses module state and state setters (see the effect that
+     * registers it).
+     */
+    function onConnectionFailed(): void {
+        multiplexSockets[NAMESPACE_ID_DM].emit(END_CALL);
+        onCallEnded();
+        setCallError("The connection to the other user failed, so the call ended.");
     }
 
     /**

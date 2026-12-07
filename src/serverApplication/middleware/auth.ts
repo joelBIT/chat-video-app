@@ -13,6 +13,8 @@ import { clientKey, isLoginBlocked, isRegisterBlocked, recordLoginAttempt, recor
 
 
 
+const DM_EVENTS_PER_SECOND = 100;           // The other namespaces use the default of limitEvents (30)
+
 /**
  * Every custom namespace requires the signed token that the server sent to the client after a successful login.
  * The user ID comes from the token, never from anything the client claims (e.g. the query string).
@@ -20,7 +22,10 @@ import { clientKey, isLoginBlocked, isRegisterBlocked, recordLoginAttempt, recor
 export function authenticateNamespaces(io: Server): void {
     [NAMESPACE_HOME_ENDPOINT, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT].forEach((endpoint: string) => {
         io.of(endpoint).use(async (socket: ISocket, next) => {
-            limitEvents(socket);
+            // A call sends one event per ICE candidate, all within about a second. A machine with many network interfaces (VPN, Docker, IPv6)
+            // can come close to the default limit, and a dropped candidate fails the call. The number of candidates stored per call is capped
+            // in webRtcDAO, so the higher limit does not let a client fill the database.
+            limitEvents(socket, endpoint === NAMESPACE_DM_ENDPOINT ? DM_EVENTS_PER_SECOND : undefined);
             const userID = verifyToken(socket.handshake.auth?.token);
             if (!userID) {
                 return next(new Error("Not authenticated."));

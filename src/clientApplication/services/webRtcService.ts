@@ -26,6 +26,65 @@ let remoteStream: MediaStream;                          // Hold the remote video
 let peerConnection: RTCPeerConnection | null;           // The peer connection that the two clients use to talk
 let didIOffer: boolean = false;                         // True if you initiated the call
 
+const CONNECT_TIMEOUT_MS = 30_000;          // How long the media connection may take to come up once the offer and the answer have been exchanged
+const DISCONNECT_GRACE_MS = 10_000;         // How long a dropped media connection may take to recover (a network blip) before the call is given up
+
+let connectTimer: ReturnType<typeof setTimeout> | undefined;
+let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
+let connectionFailedHandler: (() => void) | null = null;        // Set by MultiplexProvider, which owns the call state
+
+/**
+ * Registers the function that ends the call in the UI when the media connection fails. The sockets can be perfectly fine while the media
+ * connection is not (blocked UDP, no route between the two peers, a peer that lost its network), so nothing else would notice.
+ */
+export function setConnectionFailedHandler(handler: (() => void) | null): void {
+    connectionFailedHandler = handler;
+}
+
+function clearConnectionTimers(): void {
+    clearTimeout(connectTimer);
+    clearTimeout(disconnectTimer);
+    connectTimer = undefined;
+    disconnectTimer = undefined;
+}
+
+/**
+ * Gives up the call. Does nothing for a connection that is not the current one any more (a call that already ended).
+ */
+function failCall(connection: RTCPeerConnection): void {
+    if (connection !== peerConnection) {
+        return;
+    }
+
+    clearConnectionTimers();
+    connectionFailedHandler?.();
+}
+
+/**
+ * "failed" ends the call at once. "connecting" must not last longer than CONNECT_TIMEOUT_MS, and "disconnected" (which often recovers by
+ * itself) not longer than DISCONNECT_GRACE_MS. "connected" cancels both timers.
+ */
+function onConnectionStateChange(connection: RTCPeerConnection): void {
+    if (connection !== peerConnection) {
+        return;
+    }
+
+    switch (connection.connectionState) {
+        case "connected":
+            clearConnectionTimers();
+            break;
+        case "connecting":
+            connectTimer ??= setTimeout(() => failCall(connection), CONNECT_TIMEOUT_MS);
+            break;
+        case "disconnected":
+            disconnectTimer ??= setTimeout(() => failCall(connection), DISCONNECT_GRACE_MS);
+            break;
+        case "failed":
+            failCall(connection);
+            break;
+    }
+}
+
 async function addIceCandidates(candidates: RTCIceCandidateInit[] = []): Promise<void> {
     for (const candidate of candidates) {
         try {
@@ -131,6 +190,14 @@ function createPeerConnection(username: string, offer?: Offer): Promise<void> {
                     remoteStream.addTrack(track);
                 });
             })
+
+            const connection: RTCPeerConnection = peerConnection;
+            connection.addEventListener("connectionstatechange", () => onConnectionStateChange(connection));
+            connection.addEventListener("iceconnectionstatechange", () => {
+                if (connection.iceConnectionState === "failed") {
+                    failCall(connection);
+                }
+            });
 
             if (offer) {
                 // This won't be set when called from call();
@@ -249,6 +316,7 @@ export async function call(fromUsername: string, toUsername: string, video: bool
 }
 
 export function closeVideoCall(): void {
+    clearConnectionTimers();
     localStream?.getTracks().forEach((track: MediaStreamTrack) => track.stop());    // Camera/mic off even if the <video> element is gone
     didIOffer = false;                                                              // Otherwise a later answerer tags its candidates as the caller's
     pendingCandidates = [];
