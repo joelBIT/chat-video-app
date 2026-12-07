@@ -2,7 +2,7 @@ import { Server } from "socket.io";
 import { getPrivateConversation } from "../services/messageService";
 import type { Message, Room, ChatUser } from "../../types";
 import type { ISocket } from "../interfaces";
-import { CREATE_ROOM, NAMESPACE_DM_ENDPOINT, NAMESPACE_ID_DM, PRIVATE_MESSAGE, UPDATE_ROOMS } from "../utils/constants";
+import { CREATE_ROOM, NAMESPACE_DM_ENDPOINT, NAMESPACE_ID_DM, PRIVATE_MESSAGE } from "../utils/constants";
 import { saveMessage } from "../dao/messageDAO";
 import { buildMessage } from "../utils/messages";
 import { findUserById } from "../dao/userDAO";
@@ -23,6 +23,9 @@ export async function initializeDmEvents(io: Server): Promise<void> {
 
         socket.join(userID);            // Personal room
 
+        // Opens a conversation for the sender only: the answer is the conversation as the sender sees it (with the history, if there is any).
+        // The recipient is NOT told. A conversation appears in the recipient's list when the first message arrives (the client creates it
+        // from PRIVATE_MESSAGE), so nobody can fill another user's list with empty conversations.
         safeOn(socket, CREATE_ROOM, async (recipientID: unknown, ackCallback: unknown) => {
             if (typeof recipientID !== "string" || typeof ackCallback !== "function") {
                 return;
@@ -37,9 +40,6 @@ export async function initializeDmEvents(io: Server): Promise<void> {
 
                 const messages: Message[] = await getPrivateConversation(sender.id, recipient.id);
                 const members = [sender.id, recipient.id];
-
-                const remoteRoom: Room = { id: sender.id, name: sender.username, namespaceId: NAMESPACE_ID_DM, private: true, members, history: [...messages] };
-                io.of(NAMESPACE_DM_ENDPOINT).to(recipient.id).emit(UPDATE_ROOMS, remoteRoom);
 
                 const room: Room = { id: recipient.id, name: recipient.username, namespaceId: NAMESPACE_ID_DM, private: true, members, history: [...messages] };
                 ackCallback({ room });
