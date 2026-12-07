@@ -2,28 +2,26 @@ import type { Namespace, Room, ChatUser } from "../../types";
 import namespaceStore from "../stores/NamespaceStore";
 import userStore from "../stores/UserStore";
 
+/**
+ * The users for these IDs. An ID of a user that is not known to this client (yet) is skipped instead of throwing: one unknown member
+ * must not stop the whole room from being shown.
+ */
+function findUsers(memberIDs: string[]): ChatUser[] {
+    return memberIDs
+        .map((memberID: string) => userStore.findUserById(memberID))
+        .filter((user: ChatUser | undefined): user is ChatUser => user !== undefined);
+}
+
 export function getUsersInRoom(roomID: string, namespaceID: number): ChatUser[] {
-    const memberList: ChatUser[] = [];
     const matchingRoom: Room | undefined = namespaceStore.getNamespace(namespaceID).rooms.find((room: Room) => room.id === roomID);
-    if (matchingRoom) {
-        matchingRoom.members.forEach((memberID: string) => {
-            memberList.push(userStore.getUserById(memberID));
-        });
-    }
-    
-    return memberList;
+
+    return matchingRoom ? findUsers(matchingRoom.members) : [];
 }
 
 export function getUsersInSelectedRoom(): ChatUser[] {
-    const memberList: ChatUser[] = [];
     const matchingRoom: Room | undefined = namespaceStore.getSelectedNamespace()?.rooms.find((room: Room) => room.id === namespaceStore.getSelectedRoomId());
-    if (matchingRoom) {
-        matchingRoom.members.forEach((memberID: string) => {
-            memberList.push(userStore.getUserById(memberID));
-        });
-    }
-    
-    return memberList;
+
+    return matchingRoom ? findUsers(matchingRoom.members) : [];
 }
 
 export function addUserToRoom(roomID: string, userID: string, namespaceID: number): void {
@@ -66,8 +64,11 @@ export function getSignedOutUser(): ChatUser {
     return userStore.getSignedOutUser();
 }
 
-export function getUserByID(userID: string): ChatUser {
-    return userStore.getUserById(userID);
+/**
+ * Like getUserByID, but returns undefined for an unknown user instead of throwing. Use this while rendering.
+ */
+export function findUserByID(userID: string): ChatUser | undefined {
+    return userStore.findUserById(userID);
 }
 
 export function getUserByUsername(username: string): ChatUser {

@@ -1,25 +1,22 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { type ReactElement } from "react";
 import Textarea from 'rc-textarea';
-import { getUserByID } from "../clientApplication/services/userService";
+import { findUserByID } from "../clientApplication/services/userService";
 import type { ChatUser, Message } from "../types";
 
 import "./Message.css";
 
+const DEFAULT_AVATAR = "mario.png";
+const UNKNOWN_USERNAME = "Unknown user";
+
 /**
- * A chat room message.
+ * A chat room message. The sender is looked up while rendering, so a changed avatar shows at once, and a sender that is not known
+ * (yet) is shown as "Unknown user" instead of throwing: an exception while rendering would replace the whole page.
  */
 export function Message({message}: {message: Message}): ReactElement {
-    const [avatar, setAvatar] = useState<string>('');
-    const [username, setUsername] = useState<string>('');
+    const sender: ChatUser | undefined = findUserByID(message.from);
+    const avatar: string = sender?.avatar ?? DEFAULT_AVATAR;
+    const username: string = sender?.username ?? UNKNOWN_USERNAME;
 
-    useEffect(() => {
-        const user: ChatUser = getUserByID(message.from);
-        if (user) {
-            setAvatar(user.avatar);
-            setUsername(user.username);
-        }
-    }, [message])
-    
     return (
         <section className="message">
             <img src={"/" + avatar} alt="Avatar of the message sender" className="message-avatar" />

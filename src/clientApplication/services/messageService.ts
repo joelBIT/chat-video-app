@@ -37,7 +37,7 @@ export function saveConversationMessage(message: Message): void {
     if (!room) {
         room = {
             id: otherUserID,
-            name: userStore.getUserById(otherUserID).username,
+            name: userStore.findUserById(otherUserID)?.username ?? "Unknown user",      // Must not throw: the message would be lost
             namespaceId: NAMESPACE_ID_DM,
             private: true,
             members: [myUserID, otherUserID],
