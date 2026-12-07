@@ -5,7 +5,7 @@ import { getSelectedRoom, isSelectedRoom } from "../clientApplication/services/r
 import { addAllUsers, getSignedOutUser, getUsersInSelectedRoom, resetUsers, saveUser, setCurrentUserID } from "../clientApplication/services/userService";
 import { addNamespaces, isSelectedNamespace, resetNamespaces } from "../clientApplication/services/namespaceService";
 import type { ActionState, Namespace, ChatUser } from "../types";
-import { NAMESPACE_ID_HOME, NAMESPACE_ID_NONE, NAMESPACES, ROOM_ID_NONE, SERVER_ERROR, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../serverApplication/utils/constants";
+import { ERROR_CODE_RATE_LIMITED, NAMESPACE_ID_HOME, NAMESPACE_ID_NONE, NAMESPACES, ROOM_ID_NONE, SERVER_ERROR, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../serverApplication/utils/constants";
 
 export interface SocketContextProvider {
     isConnected: boolean;
@@ -31,6 +31,7 @@ export const SocketContext = createContext<SocketContextProvider | undefined>(un
 export function SocketProvider({ children }: { children: ReactNode }): ReactElement {
     const [isConnected, setIsConnected] = useState<boolean>(false);
     const [isReady, setIsReady] = useState<boolean>(false);
+    const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);       // Pending sign-in retry after a rate limit
     const isReadyRef = useRef<boolean>(false);          // The socket handlers below are registered once, so they cannot read the isReady state
     const [errorMessage, setErrorMessage] = useState<string>('');
     const { setUserInformation } = useUser();
@@ -125,12 +126,35 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
      * by itself then, for example when the stored credentials no longer work or too many sign-ins were tried), a signed-in user would stay on
      * a page that never reconnects, so the session ends.
      */
-    function onConnectError(error: Error): void {
+    function onConnectError(error: Error & { data?: { code?: string } }): void {
         if (!socket.active && isReadyRef.current) {
+            if (error.data?.code === ERROR_CODE_RATE_LIMITED) {
+                retryAfterRateLimit();          // Not a refusal of this user: many clients behind one address reconnect at the same time
+                return;
+            }
+
             logout();
         }
 
         setErrorMessage(error.message);
+    }
+
+    /**
+     * The server limits sign-ins per address, and after a server restart all clients behind one address reconnect together. Socket.IO does not
+     * retry an error from the server's middleware, so retry here, at a random moment so the clients do not all come back together. The banner
+     * stays, and the user stays signed in. Each retry that succeeds gives its attempt back on the server, so the queue shrinks.
+     */
+    function retryAfterRateLimit(): void {
+        if (retryTimer.current !== undefined) {
+            return;
+        }
+
+        retryTimer.current = setTimeout(() => {
+            retryTimer.current = undefined;
+            if (isReadyRef.current && !socket.connected) {          // Not if the user signed out, or the socket came back, meanwhile
+                socket.connect();
+            }
+        }, 3000 + Math.random() * 12000);
     }
 
     /**
@@ -158,6 +182,8 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
      * Selected room is cleared so user must select room when signing in again.
      */
     function logout(): void {
+        clearTimeout(retryTimer.current);
+        retryTimer.current = undefined;
         session.token = "";
         updateReady(false);
 
@@ -210,15 +236,10 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
     }
 
     /**
-     * Send updated user information to other clients. Resolves with the server's answer. No answer within 5 seconds counts as a failure
-     * (e.g., the connection dropped), because without the timeout the promise would never settle.
+     * Send updated user information to other clients.
      */
     async function updateUser(updatedUser: ChatUser): Promise<ActionState> {
-        try {
-            return await socket.timeout(5000).emitWithAck(USER_UPDATED, updatedUser);
-        } catch {
-            return { success: false, message: "The profile was not updated: the server did not respond." };
-        }
+        return await socket.emitWithAck(USER_UPDATED, updatedUser);
     }
 
     const isReconnecting: boolean = isReady && !isConnected;

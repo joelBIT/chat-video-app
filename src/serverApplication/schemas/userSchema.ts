@@ -1,12 +1,14 @@
 import mongoose from 'mongoose';
 import { PasswordManager } from '../utils/passwordManager';
 
+/** Usernames are compared without regard to case: "Admin" and "admin" are the same name. */
+export const USERNAME_COLLATION = { locale: "en", strength: 2 } as const;
+
 export const userSchema = new mongoose.Schema({
     username: { 
         type: String,
         required: [true, "A user must have a username"],
         maxLength: [10, "A username cannot be longer than 10 characters"],
-        unique: true,
         trim: true
     },
     password: {
@@ -34,6 +36,9 @@ userSchema.pre('save', async function() {
         this.password = await PasswordManager.toHash(this.get('password'));
     }
 });
+
+// Unique, ignoring case. This replaces the plain unique index (username_1) that older databases still have; see the note on dropping it.
+userSchema.index({ username: 1 }, { unique: true, name: "username_ci", collation: USERNAME_COLLATION });
 
 const User = mongoose.model('User', userSchema);
 

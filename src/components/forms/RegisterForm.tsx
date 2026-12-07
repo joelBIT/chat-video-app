@@ -68,7 +68,7 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
     return (
         <form id="registerForm" onSubmit={handleSubmit}>
             <h1 className="registerForm-heading"> Registration </h1>
-            <p className="register-text"> Password must be at least 6 characters. </p>
+            <p className="register-text"> Username: up to 10 letters (A-Z), digits, _ or -. Password: at least 6 characters. </p>
 
             <input 
                 className="register-input" 

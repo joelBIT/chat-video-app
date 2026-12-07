@@ -6,14 +6,12 @@ import { isCorrectPassword } from "../services/userService";
 import { verifyToken } from "../utils/sessionToken";
 import { findUserById, findUserByUsername } from "../dao/userDAO";
 import type { ChatUser } from "../../types";
-import { MAX_PASSWORD_LENGTH, MAX_USERNAME_LENGTH, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, SESSION_REPLACED } from "../utils/constants";
+import { ERROR_CODE_RATE_LIMITED, MAX_PASSWORD_LENGTH, MAX_USERNAME_LENGTH, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, SESSION_REPLACED } from "../utils/constants";
 import { passwordProblem } from "../utils/validate";
 import { limitEvents } from "../utils/safeSocket";
 import { clientKey, isLoginBlocked, isRegisterBlocked, recordLoginAttempt, recordLoginSuccess, recordRegisterAttempt } from "../utils/rateLimit";
 
 
-
-const DM_EVENTS_PER_SECOND = 100;           // The other namespaces use the default of limitEvents (30)
 
 /**
  * Every custom namespace requires the signed token that the server sent to the client after a successful login.
@@ -22,10 +20,7 @@ const DM_EVENTS_PER_SECOND = 100;           // The other namespaces use the defa
 export function authenticateNamespaces(io: Server): void {
     [NAMESPACE_HOME_ENDPOINT, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT].forEach((endpoint: string) => {
         io.of(endpoint).use(async (socket: ISocket, next) => {
-            // A call sends one event per ICE candidate, all within about a second. A machine with many network interfaces (VPN, Docker, IPv6)
-            // can come close to the default limit, and a dropped candidate fails the call. The number of candidates stored per call is capped
-            // in webRtcDAO, so the higher limit does not let a client fill the database.
-            limitEvents(socket, endpoint === NAMESPACE_DM_ENDPOINT ? DM_EVENTS_PER_SECOND : undefined);
+            limitEvents(socket);
             const userID = verifyToken(socket.handshake.auth?.token);
             if (!userID) {
                 return next(new Error("Not authenticated."));
@@ -62,7 +57,9 @@ export function login(io: Server): void {
 
         const ip: string = clientKey(socket.handshake.address);
         if (isLoginBlocked(ip, username)) {
-            return next(new Error("Too many sign-in attempts. Try again in a few minutes."));
+            const error: Error & { data?: unknown } = new Error("Too many sign-in attempts. Try again in a few minutes.");
+            error.data = { code: ERROR_CODE_RATE_LIMITED };       // Not a refusal of the credentials: a signed-in client must wait and try again, not sign out
+            return next(error);
         }
 
         // Counted before the password is checked, so parallel attempts cannot all slip in before the first failure is recorded.

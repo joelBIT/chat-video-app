@@ -1,4 +1,4 @@
-import User from '../schemas/userSchema';
+import User, { USERNAME_COLLATION } from '../schemas/userSchema';
 import type { ChatUser } from '../../types';
 import { assertString } from '../utils/validate';
 
@@ -37,7 +37,7 @@ export async function findUserById(userID: string): Promise<ChatUser> {
 
 export async function usernameExists(username: string): Promise<boolean> {
     assertString(username, "username");
-    return (await User.exists({ username })) !== null;
+    return (await User.exists({ username }).collation(USERNAME_COLLATION)) !== null;      // Ignores case, like the unique index
 }
 
 export async function getAllUsers(): Promise<ChatUser[]> {

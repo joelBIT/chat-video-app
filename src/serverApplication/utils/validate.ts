@@ -18,6 +18,21 @@ export function passwordProblem(password: string): string | null {
     return null;
 }
 
+// What a new username may consist of. Plain ASCII only: this rules out look-alike letters from other alphabets, zero-width and right-to-left
+// characters and spaces, which could be used to imitate another user. The maximum is the schema's maxLength.
+const USERNAME_PATTERN = /^[A-Za-z0-9_-]{1,10}$/;
+
+/**
+ * @returns     a message describing why the username is not acceptable for a new account, or null if it is.
+ */
+export function usernameProblem(username: string): string | null {
+    if (!USERNAME_PATTERN.test(username)) {
+        return "The username must be 1 to 10 characters long and can only contain the letters A-Z, digits, \"_\" and \"-\".";
+    }
+
+    return null;
+}
+
 export function assertString(value: unknown, name: string): asserts value is string {
     if (typeof value !== "string") {
         throw new AppError(`${name} must be a string.`, 400);
