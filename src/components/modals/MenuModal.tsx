@@ -1,8 +1,6 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useRoom } from "../../hooks";
-import { setSelectedNamespaceId } from "../../clientApplication/services/namespaceService";
-import { NAMESPACE_ID_DM } from "../../serverApplication/utils/constants";
-import type { ChatUser } from "../../types";
+import type { ActionState, ChatUser } from "../../types";
 
 import "./MenuModal.css";
 
@@ -11,6 +9,7 @@ import "./MenuModal.css";
  */
 export function MenuModal({member, isOpen, close}: {member: ChatUser, isOpen: boolean, close: () => void}): ReactElement {
     const modalRef = useRef<HTMLDivElement>(null);
+    const [errorMessage, setErrorMessage] = useState<string>('');
     const { createPrivateRoom } = useRoom();
 
      useEffect(() => {
@@ -32,11 +31,16 @@ export function MenuModal({member, isOpen, close}: {member: ChatUser, isOpen: bo
     };
 
     /**
-     * Change to private room in DM namespace and change selected room to that room.
+     * Change to private room in DM namespace and change selected room to that room. createPrivateRoom switches the namespace itself,
+     * and only once the conversation exists, so nothing changes if it fails. The reason is shown here instead.
+     * On success the page switches to the DM view, which unmounts this modal.
      */
-    function toPrivateChatRoom(): void {
-        setSelectedNamespaceId(NAMESPACE_ID_DM);
-        createPrivateRoom(member);
+    async function toPrivateChatRoom(): Promise<void> {
+        setErrorMessage('');
+        const result: ActionState = await createPrivateRoom(member);
+        if (!result.success) {
+            setErrorMessage(result.message);
+        }
     }
 
     return (
@@ -64,6 +68,10 @@ export function MenuModal({member, isOpen, close}: {member: ChatUser, isOpen: bo
 
                     <h2 className="button__label"> Chat </h2>
                 </article>
+
+                {
+                    errorMessage.length > 0 ? <p className="error-message" role="alert"> {errorMessage} </p> : <></>
+                }
             </section>
         </div>
     )

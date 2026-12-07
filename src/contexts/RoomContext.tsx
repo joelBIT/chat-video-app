@@ -96,13 +96,13 @@ export function RoomProvider({ children }: { children: ReactNode }): ReactElemen
             return { success: false, message: "The conversation could not be opened." };
         }
 
+        // The namespace changes only now that the conversation exists, and together with the room: changeNamespace clears the room that was
+        // selected in another namespace (a no-op when DMs is already selected). Switching earlier would leave the old room selected in the
+        // wrong namespace while waiting for the server, or for good if the server never answers.
         saveRoom(response.room);
-        setSelectedRoomId(response.room.id);
+        changeNamespace(NAMESPACE_ID_DM);
         changeSelectedRoom(response.room);
         setRoomParticipants([]);
-        if (isSelectedNamespace(NAMESPACE_ID_DM)) {
-            changeNamespace(NAMESPACE_ID_DM);        // Update UI
-        }
 
         return { success: true, message: "" };
     }
