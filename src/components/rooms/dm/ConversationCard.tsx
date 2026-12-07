@@ -1,5 +1,5 @@
 import { type ReactElement } from "react";
-import { useRoom, useUser } from "../../../hooks";
+import { useMultiplex, useRoom, useUser } from "../../../hooks";
 import { hasUnreadMessages, isSelectedRoom } from "../../../clientApplication/services/roomService";
 import type { Room } from "../../../types";
 
@@ -11,11 +11,13 @@ import "./ConversationCard.css";
 export function ConversationCard({room}: {room: Room}): ReactElement {
     const { changeRoom } = useRoom();
     const { user } = useUser();
+    const { activeCall, isCalling } = useMultiplex();
 
+    // The list is hidden during a call, but that is only styling: the click itself must not change the room either
     const unreadMessages = hasUnreadMessages(room, user.id);
 
     return (
-        <section className="conversationCard" onClick={() => changeRoom(room)}>
+        <section className="conversationCard" onClick={() => { if (!activeCall && !isCalling) changeRoom(room); }}>
             <h2 className={isSelectedRoom(room.id) ? "active-dm" : "remote-username"}>
                 {room.name}
             </h2>

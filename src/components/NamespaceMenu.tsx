@@ -1,6 +1,6 @@
 import { type ReactElement } from "react";
 import { useNavigate, useLocation } from "react-router";
-import { useRoom, useSocket } from "../hooks";
+import { useMultiplex, useRoom, useSocket } from "../hooks";
 import { getNamespaces, isSelectedNamespace } from "../clientApplication/services/namespaceService";
 import type { Namespace } from "../types";
 import { HOME_URL, PROFILE_URL, ROOMS_URL } from "../serverApplication/utils/constants";
@@ -15,12 +15,15 @@ export function NamespaceMenu(): ReactElement {
     const location = useLocation();
     const { logout } = useSocket();
     const { changeNamespace } = useRoom();
+    const { activeCall, isCalling } = useMultiplex();
+    const isLocked: boolean = activeCall || isCalling;          // The user stays in the conversation of the call
 
     /**
-     * Only change namespace if chosen namespace is not already the selected namespace.
+     * Only change namespace if chosen namespace is not already the selected namespace. During a call the namespace cannot be changed
+     * (hiding this menu in the rooms page is only styling, and the profile page shows it too): the menu only leads back to the call.
      */
     async function changeActiveNamespace(namespace: Namespace): Promise<void> {
-        if (!isSelectedNamespace(namespace.id)) {
+        if (!isLocked && !isSelectedNamespace(namespace.id)) {
             changeNamespace(namespace.id);
         }
         
@@ -63,7 +66,7 @@ export function NamespaceMenu(): ReactElement {
                     alt="Profile icon" 
                     title="Profile" 
                     className={location.pathname === PROFILE_URL ? "active-profile-button" : "profile-button"} 
-                    onClick={() => navigate(PROFILE_URL)}
+                    onClick={() => { if (!isLocked) navigate(PROFILE_URL); }}
                 />
 
                 <img 

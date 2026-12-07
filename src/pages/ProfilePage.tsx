@@ -1,10 +1,10 @@
 import { type ReactElement, useRef, useState } from "react";
 import { Navigate } from "react-router";
-import { useRoom, useSocket, useUser } from "../hooks";
+import { useMultiplex, useRoom, useSocket, useUser } from "../hooks";
 import { getUsersInSelectedRoom, saveUser } from "../clientApplication/services/userService";
 import { NamespaceMenu } from "../components";
 import type { ActionState, ChatUser } from "../types";
-import { HOME_URL } from "../serverApplication/utils/constants";
+import { HOME_URL, ROOMS_URL } from "../serverApplication/utils/constants";
 
 import "./ProfilePage.css";
 
@@ -15,17 +15,22 @@ export default function ProfilePage(): ReactElement {
     const { user, setUserInformation } = useUser();
     const { isReady, isResuming, updateUser } = useSocket();
     const { setRoomParticipants } = useRoom();
+    const { activeCall, isCalling } = useMultiplex();
     const [selectedAvatar, setSelectedAvatar] = useState<string>(user.avatar);
     const [updatedResponse, setUpdatedResponse] = useState<ActionState>({message: '', success: false});
     const [isUpdating, setIsUpdating] = useState<boolean>(false);               // Drives the disabled button
     const updating = useRef<boolean>(false);                                    // Synchronous guard against updating twice
 
     if (isResuming) {
-        return <main id="profilePage"><p role="status"> Restoring your session… </p></main>;        // After a page refresh: do not send the user to the sign-in page
+        return <main id="profilePage"><p role="status" className="restore-text"> Restoring your session... </p></main>;        // After a page refresh: do not send the user to the sign-in page
     }
 
     if (!isReady) {
         return <Navigate to={HOME_URL} replace />;
+    }
+
+    if (activeCall || isCalling) {
+        return <Navigate to={ROOMS_URL} replace />;         // The user stays in the conversation of the call
     }
 
     /**
