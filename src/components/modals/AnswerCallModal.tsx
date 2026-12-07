@@ -24,7 +24,9 @@ export function AnswerCallModal({ answerCall, denyCall }: { answerCall: () => vo
     }, []);
 
     /**
-     * Go to the conversation with the caller (creating it if this is the first contact) and answer the call.
+     * Go to the conversation with the caller (creating it if this is the first contact) and answer the call. The call does not depend on
+     * the conversation, so a conversation that cannot be opened (the server did not answer, or the caller is unknown) never stops the
+     * call from being answered: the call panel is shown on every page.
      */
     async function acceptCall(): Promise<void> {
         changeNamespace(NAMESPACE_ID_DM);
@@ -34,11 +36,10 @@ export function AnswerCallModal({ answerCall, denyCall }: { answerCall: () => vo
             if (conversation) {
                 changeRoom(conversation);
             } else {
-                await createPrivateRoom(getUserByUsername(remoteUsername));
+                await createPrivateRoom(getUserByUsername(remoteUsername));     // Resolves with the outcome, never hangs
             }
         } catch (error) {
             console.log(error);
-            return;
         }
 
         navigate(ROOMS_URL, { replace: true });

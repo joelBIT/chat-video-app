@@ -16,7 +16,7 @@ export interface RoomContextProvider {
     setRoomParticipants: (participants: ChatUser[]) => void;
     changeNamespace: (namespaceID: number) => void;
     changeSelectedRoom: (room: Room | undefined) => void;
-    createPrivateRoom: (recipient: ChatUser) => Promise<void>;
+    createPrivateRoom: (recipient: ChatUser) => Promise<ActionState>;
     createGameRoom: (roomName: string, privateRoom: boolean, password: string) => Promise<ActionState>;
     joinPrivateRoom: (room: Room, password: string) => Promise<ActionState>;
 }
@@ -79,12 +79,21 @@ export function RoomProvider({ children }: { children: ReactNode }): ReactElemen
     }
 
     /**
-     * Create a new private room in the "DMs" namespace (id 1).
+     * Create a new private room in the "DMs" namespace (id 1). Never rejects: resolves with the outcome, so the caller can decide what to do
+     * when the conversation could not be opened. No answer within 5 seconds counts as a failure (e.g., the connection dropped, or the server
+     * ignored the event because it was sent too fast); without the timeout the promise would never settle.
      */
-    async function createPrivateRoom(recipient: ChatUser): Promise<void> {
-        const response = await multiplexSockets[NAMESPACE_ID_DM].emitWithAck(CREATE_ROOM, recipient.id);
-        if (!response.room) {
-            return;
+    async function createPrivateRoom(recipient: ChatUser): Promise<ActionState> {
+        let response: { room?: Room | null } | undefined;
+
+        try {
+            response = await multiplexSockets[NAMESPACE_ID_DM].timeout(5000).emitWithAck(CREATE_ROOM, recipient.id);
+        } catch {
+            return { success: false, message: "The conversation could not be opened: the server did not respond." };
+        }
+
+        if (!response?.room) {
+            return { success: false, message: "The conversation could not be opened." };
         }
 
         saveRoom(response.room);
@@ -94,6 +103,8 @@ export function RoomProvider({ children }: { children: ReactNode }): ReactElemen
         if (isSelectedNamespace(NAMESPACE_ID_DM)) {
             changeNamespace(NAMESPACE_ID_DM);        // Update UI
         }
+
+        return { success: true, message: "" };
     }
 
     /**

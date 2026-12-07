@@ -1,4 +1,4 @@
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useRef, useState } from "react";
 import { Navigate } from "react-router";
 import { useRoom, useSocket, useUser } from "../hooks";
 import { getUsersInSelectedRoom, saveUser } from "../clientApplication/services/userService";
@@ -17,6 +17,8 @@ export default function ProfilePage(): ReactElement {
     const { setRoomParticipants } = useRoom();
     const [selectedAvatar, setSelectedAvatar] = useState<string>(user.avatar);
     const [updatedResponse, setUpdatedResponse] = useState<ActionState>({message: '', success: false});
+    const [isUpdating, setIsUpdating] = useState<boolean>(false);               // Drives the disabled button
+    const updating = useRef<boolean>(false);                                    // Synchronous guard against updating twice
 
     if (!isReady) {
         return <Navigate to={HOME_URL} replace />;
@@ -24,17 +26,30 @@ export default function ProfilePage(): ReactElement {
 
     /**
      * Updates the user by storing the information locally and sending the updated information to other clients.
-     * Only update the profile information if the server sends back "success" = true.
+     * Only update the profile information if the server sends back "success" = true. updateUser always settles (a missing answer counts as
+     * a failure), so the button is released again whatever happened.
      */
     async function updateUserProfile(): Promise<void> {
-        const updatedUser: ChatUser = { username: user.username, id: user.id, avatar: selectedAvatar, online: user.online, inCall: user.inCall, lastActive: user.lastActive };
-        const response: ActionState = await updateUser(updatedUser);
-        if (response.success) {
-            setUserInformation(updatedUser);
-            saveUser(updatedUser);
-            setRoomParticipants(getUsersInSelectedRoom());
+        if (updating.current) {
+            return;                 // A request is already in flight; a ref updates immediately, unlike state
         }
-        setUpdatedResponse(response);
+
+        updating.current = true;
+        setIsUpdating(true);
+        setUpdatedResponse({ message: '', success: false });
+        try {
+            const updatedUser: ChatUser = { username: user.username, id: user.id, avatar: selectedAvatar, online: user.online, inCall: user.inCall, lastActive: user.lastActive };
+            const response: ActionState = await updateUser(updatedUser);
+            if (response.success) {
+                setUserInformation(updatedUser);
+                saveUser(updatedUser);
+                setRoomParticipants(getUsersInSelectedRoom());
+            }
+            setUpdatedResponse(response);
+        } finally {
+            updating.current = false;           // Always release the guard, whatever happened
+            setIsUpdating(false);
+        }
     }
 
     return (
@@ -71,7 +86,7 @@ export default function ProfilePage(): ReactElement {
                     </section>
                 </section>
 
-                <button className="app-button" onClick={updateUserProfile}> Update </button>
+                <button className="app-button" onClick={updateUserProfile} disabled={isUpdating}> Update </button>
 
                 {
                     updatedResponse.message.length > 0 ?

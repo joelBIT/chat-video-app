@@ -210,10 +210,15 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
     }
 
     /**
-     * Send updated user information to other clients.
+     * Send updated user information to other clients. Resolves with the server's answer. No answer within 5 seconds counts as a failure
+     * (e.g., the connection dropped), because without the timeout the promise would never settle.
      */
     async function updateUser(updatedUser: ChatUser): Promise<ActionState> {
-        return await socket.emitWithAck(USER_UPDATED, updatedUser);
+        try {
+            return await socket.timeout(5000).emitWithAck(USER_UPDATED, updatedUser);
+        } catch {
+            return { success: false, message: "The profile was not updated: the server did not respond." };
+        }
     }
 
     const isReconnecting: boolean = isReady && !isConnected;
