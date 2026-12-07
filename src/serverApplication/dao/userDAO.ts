@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import User, { USERNAME_COLLATION } from '../schemas/userSchema';
 import type { ChatUser } from '../../types';
 import { assertString } from '../utils/validate';
@@ -73,6 +74,36 @@ export async function updateOnlineStatus(username: string, online: boolean): Pro
 export async function getHashedPasswordForUsername(username: string): Promise<string> {
     assertString(username, "username");
     return (await User.findOne({username}))?.password ?? "";
+}
+
+/**
+ * Starts a new session for the user, which ends the previous one: only the token of the newest session is accepted from now on.
+ * @returns the ID of the new session
+ */
+export async function startUserSession(userID: string): Promise<string> {
+    assertString(userID, "userID");
+    const sessionId: string = randomUUID();
+    await User.updateOne({ _id: userID }, { sessionId });
+    return sessionId;
+}
+
+/**
+ * @returns true if sessionId is the current session of the user
+ */
+export async function isCurrentSession(userID: string, sessionId: string): Promise<boolean> {
+    assertString(userID, "userID");
+    assertString(sessionId, "sessionId");
+    return (await User.exists({ _id: userID, sessionId })) !== null;
+}
+
+/**
+ * Ends the session if it is still the current one, for example when the user signs out. A session that was replaced has nothing to end.
+ * @returns true if the session was ended
+ */
+export async function endUserSession(userID: string, sessionId: string): Promise<boolean> {
+    assertString(userID, "userID");
+    assertString(sessionId, "sessionId");
+    return (await User.updateOne({ _id: userID, sessionId }, { sessionId: null })).modifiedCount > 0;
 }
 
 export async function updateInCallStatus(userID: string, inCall: boolean): Promise<void> {

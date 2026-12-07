@@ -1,12 +1,13 @@
 import { Server } from "socket.io";
 import { getDataForUser } from "../services/namespaceService";
 import type { ISocket } from "../interfaces";
-import { ALLOWED_AVATARS, NAMESPACES, SERVER_ERROR, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../utils/constants";
+import { ALLOWED_AVATARS, NAMESPACES, SERVER_ERROR, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../utils/constants";
 import type { ChatUser, Namespace } from "../../types";
-import { findUserById, getAllUsers, updateAvatar, updateOnlineStatus} from "../dao/userDAO";
+import { endUserSession, findUserById, getAllUsers, isCurrentSession, updateAvatar, updateOnlineStatus} from "../dao/userDAO";
 import { setAllUsersAsOffline } from "../utils/database";
 import { issueToken } from "../utils/sessionToken";
 import { safeOn } from "../utils/safeSocket";
+import { closeNamespaceSockets } from "../utils/sessionSockets.ts";
 
 /**
  * Initializes events for the main namespace ('/') only. The connected client receives data via the "namespaces" event. This data consists of
@@ -50,6 +51,12 @@ export async function initializeMainNamespaceEvents(io: Server): Promise<void> {
         safeOn(socket, "disconnect", async reason => {
             console.log(`disconnect ${userID} due to ${reason}`);
 
+            // The client signed out (a lost connection or a closed tab has another reason): its session ends, so its token is dead and its
+            // namespace sockets are closed. Does nothing for a session that was replaced already, because then it is not the current one.
+            if (reason === "client namespace disconnect" && socket.sessionId && await endUserSession(userID, socket.sessionId)) {
+                await closeNamespaceSockets(io, userID, null);
+            }
+
             // The user is only offline when no other socket of the user is left. A newer session may already have replaced this one.
             if ((await io.in(userID).fetchSockets()).length > 0) {
                 return;
@@ -80,6 +87,13 @@ async function sendInitialData(io: Server, socket: ISocket, userID: string, user
             return;                 // Dropped meanwhile; the disconnect handler has already run (or will run) and marks the user offline
         }
 
+        // Two sign ins at the same moment: the later one has replaced this session while its data was loading. Its token would be refused.
+        if (!socket.sessionId || !(await isCurrentSession(userID, socket.sessionId))) {
+            socket.emit(SESSION_REPLACED);
+            socket.disconnect();
+            return;
+        }
+
         const user: ChatUser = await findUserById(userID);
         const users: ChatUser[] = await getAllUsers();
         const namespaces: Namespace[] = await getDataForUser(user.id);
@@ -87,7 +101,7 @@ async function sendInitialData(io: Server, socket: ISocket, userID: string, user
             return;
         }
 
-        socket.emit(NAMESPACES, namespaces, user, users, issueToken(user.id));      // Send back data to the connected client
+        socket.emit(NAMESPACES, namespaces, user, users, issueToken(user.id, socket.sessionId));      // Send back data to the connected client
         io.except(socket.id).emit(USER_CONNECTED, user);                            // Inform other clients that the user is online
     } catch (error) {
         console.log(error);

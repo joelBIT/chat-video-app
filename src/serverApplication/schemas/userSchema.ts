@@ -28,6 +28,10 @@ export const userSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
+    sessionId: {                    // The current session of the user: null when signed out. Only the token of this session is accepted
+        type: String,
+        default: null
+    },
     lastActive: Number,             // When the user was last active (datetime when logging in/logging out)
 }, { timestamps: true });
 

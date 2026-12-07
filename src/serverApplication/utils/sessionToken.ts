@@ -3,7 +3,15 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 /**
  * After the main socket logs in, the server hands the client a short-lived signed token. 
  * Each namespace socket must present it, and the server takes the user ID from the token.
+ *
+ * The token is tied to a session: every sign in starts a new session ID, which is stored with the user. A token only works while its
+ * session is the user's current one (see isCurrentSession), so a replaced or ended session cannot be used any more.
  */
+
+export interface TokenClaims {
+    userID: string;
+    sessionId: string;
+}
 
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -20,15 +28,16 @@ function sign(data: string): string {
     return createHmac("sha256", getSecret()).update(data).digest("base64url");
 }
 
-export function issueToken(userID: string): string {
-    const payload = Buffer.from(JSON.stringify({ uid: userID, exp: Date.now() + TOKEN_TTL_MS })).toString("base64url");
+export function issueToken(userID: string, sessionId: string): string {
+    const payload = Buffer.from(JSON.stringify({ uid: userID, sid: sessionId, exp: Date.now() + TOKEN_TTL_MS })).toString("base64url");
     return `${payload}.${sign(payload)}`;
 }
 
 /**
- * @returns the user ID inside a valid, unexpired token, otherwise null.
+ * @returns the user ID and session ID inside a valid, unexpired token, otherwise null. Whether the session is still the current one
+ *          is not checked here.
  */
-export function verifyToken(token: unknown): string | null {
+export function verifyToken(token: unknown): TokenClaims | null {
     if (typeof token !== "string") {
         return null;
     }
@@ -46,8 +55,8 @@ export function verifyToken(token: unknown): string | null {
     }
 
     try {
-        const { uid, exp } = JSON.parse(Buffer.from(payload, "base64url").toString());
-        return typeof uid === "string" && typeof exp === "number" && exp > Date.now() ? uid : null;
+        const { uid, sid, exp } = JSON.parse(Buffer.from(payload, "base64url").toString());
+        return typeof uid === "string" && typeof sid === "string" && sid && typeof exp === "number" && exp > Date.now() ? { userID: uid, sessionId: sid } : null;
     } catch {
         return null;
     }

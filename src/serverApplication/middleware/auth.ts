@@ -4,11 +4,12 @@ import type { ISocket } from "../interfaces";
 import { AppError } from "../errors/AppError";
 import { isCorrectPassword } from "../services/userService";
 import { verifyToken } from "../utils/sessionToken";
-import { findUserById, findUserByUsername } from "../dao/userDAO";
+import { findUserById, findUserByUsername, isCurrentSession, startUserSession } from "../dao/userDAO";
 import type { ChatUser } from "../../types";
 import { ERROR_CODE_RATE_LIMITED, MAX_PASSWORD_LENGTH, MAX_USERNAME_LENGTH, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, SESSION_REPLACED } from "../utils/constants";
 import { passwordProblem, usernameProblem } from "../utils/validate";
 import { limitEvents } from "../utils/safeSocket";
+import { closeNamespaceSockets } from "../utils/sessionSockets.ts";
 import { clientKey, isLoginBlocked, isRegisterBlocked, recordLoginAttempt, recordLoginSuccess, recordRegisterAttempt } from "../utils/rateLimit";
 
 
@@ -17,7 +18,8 @@ const DM_EVENTS_PER_SECOND = 100;           // The other namespaces use the defa
 
 /**
  * Every custom namespace requires the signed token that the server sent to the client after a successful login.
- * The user ID comes from the token, never from anything the client claims (e.g. the query string).
+ * The user ID comes from the token, never from anything the client claims (e.g. the query string). The token must also belong to the
+ * current session of the user: a session that was replaced or ended cannot open new connections.
  */
 export function authenticateNamespaces(io: Server): void {
     [NAMESPACE_HOME_ENDPOINT, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT].forEach((endpoint: string) => {
@@ -26,15 +28,21 @@ export function authenticateNamespaces(io: Server): void {
             // can come close to the default limit, and a dropped candidate fails the call. The number of candidates stored per call is capped
             // in webRtcDAO, so the higher limit does not let a client fill the database.
             limitEvents(socket, endpoint === NAMESPACE_DM_ENDPOINT ? DM_EVENTS_PER_SECOND : undefined);
-            const userID = verifyToken(socket.handshake.auth?.token);
-            if (!userID) {
+            const claims = verifyToken(socket.handshake.auth?.token);
+            if (!claims) {
                 return next(new Error("Not authenticated."));
             }
 
             try {
-                const user = await findUserById(userID);         // The user must still exist
+                const user = await findUserById(claims.userID);         // The user must still exist
+                if (!(await isCurrentSession(user.id, claims.sessionId))) {
+                    return next(new Error("Not authenticated."));
+                }
+
                 socket.userID = user.id;
                 socket.username = user.username;
+                socket.data.userID = user.id;                           // Readable through fetchSockets, which closeNamespaceSockets uses
+                socket.data.sessionId = claims.sessionId;
             } catch {
                 return next(new Error("Not authenticated."));
             }
@@ -98,13 +106,17 @@ export function login(io: Server): void {
  * sign-in limits (a restart or a refresh of many clients behind one address must not lock them out). The user must still exist.
  */
 async function resumeSession(io: Server, socket: ISocket, token: string, next: (error?: Error) => void): Promise<void> {
-    const userID: string | null = verifyToken(token);
-    if (!userID) {
+    const claims = verifyToken(token);
+    if (!claims) {
         return next(new Error("Your session has expired. Please sign in again."));
     }
 
     try {
-        await startSession(io, socket, await findUserById(userID));
+        if (!(await isCurrentSession(claims.userID, claims.sessionId))) {       // Replaced or ended: it must not replace the session that is current
+            return next(new Error("Your session has expired. Please sign in again."));
+        }
+
+        await startSession(io, socket, await findUserById(claims.userID));
         return next();
     } catch (error) {
         console.log(error);
@@ -114,19 +126,24 @@ async function resumeSession(io: Server, socket: ISocket, token: string, next: (
 }
 
 /**
- * The user is signed in on this socket. A user has one live session: the older sockets of the user are told that they were replaced.
+ * The user is signed in on this socket, in a new session. A user has one live session: the older sockets of the user are told that they
+ * were replaced, and the namespace sockets of the older session are closed, because their token is no longer valid.
  */
 async function startSession(io: Server, socket: ISocket, user: ChatUser): Promise<void> {
+    const sessionId: string = await startUserSession(user.id);
     const previousSockets = await io.in(user.id).fetchSockets();
 
     socket.userID = user.id;                    // Set permanent user ID on the socket (since socket IDs change every connection)
     socket.username = user.username;
+    socket.sessionId = sessionId;
     socket.join(user.id);                       // Joined BEFORE the old sockets are closed, so their disconnect handlers see that the user is still online
 
     previousSockets.forEach((previous) => {
         previous.emit(SESSION_REPLACED);
         previous.disconnect();                  // Not disconnect(true): that would close the whole shared connection and make the old client reconnect
     });
+
+    await closeNamespaceSockets(io, user.id, sessionId);
 }
 
 /**
