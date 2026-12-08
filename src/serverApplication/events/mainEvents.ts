@@ -6,6 +6,7 @@ import type { ChatUser, Namespace } from "../../types";
 import { endUserSession, findUserById, getAllUsers, isCurrentSession, updateAvatar, updateOnlineStatus} from "../dao/userDAO";
 import { setAllUsersAsOffline } from "../utils/database";
 import { issueToken } from "../utils/sessionToken";
+import { recordSnapshot } from "../utils/snapshots";
 import { safeOn } from "../utils/safeSocket";
 import { closeNamespaceSockets } from "../utils/sessionSockets.ts";
 
@@ -96,6 +97,7 @@ async function sendInitialData(io: Server, socket: ISocket, userID: string, user
 
         const user: ChatUser = await findUserById(userID);
         const users: ChatUser[] = await getAllUsers();
+        recordSnapshot(user.id);                // Before the load: see MISSED_MESSAGES in commonEvents
         const namespaces: Namespace[] = await getDataForUser(user.id);
         if (!socket.connected) {
             return;

@@ -3,7 +3,9 @@ import { getRoomsInNamespace } from "../dao/roomDAO";
 import type { Room } from "../../types";
 import type { ISocket } from "../interfaces";
 import { isCommonRoom, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, NAMESPACE_ID_DM, 
-    NAMESPACE_ID_GAMES, NAMESPACE_ID_HOME, USER_JOINED } from "../utils/constants";
+    NAMESPACE_ID_GAMES, NAMESPACE_ID_HOME, MISSED_MESSAGES, USER_JOINED } from "../utils/constants";
+import { getMessagesSince } from "../dao/messageDAO";
+import { missedSince } from "../utils/snapshots";
 import { createDatabaseCollections } from "../utils/database";
 
 const CUSTOM_NAMESPACES: { endpoint: string, id: number }[] = [
@@ -38,12 +40,24 @@ export async function initializeCommonEvents(io: Server): Promise<void> {
                     return;             // Dropped while the rooms were loaded
                 }
 
+                const joined: string[] = [];
                 rooms.forEach((room: Room) => {
                     if (isCommonRoom(room.name) || room.members.includes(userID)) {
                         socket.join(room.id);
+                        joined.push(room.id);
                         io.of(endpoint).to(room.id).emit(USER_JOINED, room.id, userID, room.namespaceId);
                     }
                 });
+
+                // Messages sent after the data was loaded but before this socket joined. Queried after the join, so nothing falls between.
+                // (The DM socket joins its personal room synchronously on connection, see dmEvents.)
+                const since: number | undefined = missedSince(userID);
+                if (since !== undefined) {
+                    const missed = await getMessagesSince(since, userID, id === NAMESPACE_ID_DM ? null : joined);
+                    if (missed.length > 0) {
+                        socket.emit(MISSED_MESSAGES, missed);
+                    }
+                }
             } catch (error) {
                 console.log(error);
             }

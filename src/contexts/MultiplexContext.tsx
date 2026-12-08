@@ -8,7 +8,7 @@ import { saveConversationMessage, saveMessage } from "../clientApplication/servi
 import { isSelectedNamespace } from "../clientApplication/services/namespaceService";
 import { addAnswer, addNewIceCandidate, answerOffer, call, closeVideoCall, ERROR_CALL_UNAVAILABLE, hasActiveCall, setConnectionFailedHandler } from "../clientApplication/services/webRtcService";
 import type { Message, Namespace, Offer, Room } from "../types";
-import { ANSWER_RESPONSE, CHAT_MESSAGE, DENY_CALL, END_CALL, NAMESPACE_ID_DM, NEW_OFFER_AWAITING, 
+import { ANSWER_RESPONSE, CHAT_MESSAGE, DENY_CALL, END_CALL, MISSED_MESSAGES, NAMESPACE_ID_DM, NEW_OFFER_AWAITING, 
     NEW_OFFER_CANCELLED, PRIVATE_MESSAGE, RECEIVED_ICE_CANDIDATE_FROM_SERVER, ROOM_ID_NONE, 
     UPDATE_CUSTOM_GAME_ROOM, UPDATE_ROOMS, USER_JOINED, USER_LEFT } from "../serverApplication/utils/constants";
 import { CallRejectedError } from "../serverApplication/errors/CallRejectedError";
@@ -111,6 +111,7 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
         socket.connect();
         socket.on(CHAT_MESSAGE, (message: Message) => onChatMessage(message, namespace.id));        // A closure per socket
         socket.on(PRIVATE_MESSAGE, onPrivateMessage);
+        socket.on(MISSED_MESSAGES, (messages: Message[]) => onMissedMessages(messages, namespace.id));
         socket.on(USER_JOINED, onUserJoined);
         socket.on(USER_LEFT, onUserLeft);
         socket.on(UPDATE_ROOMS, onUpdateRooms);
@@ -261,6 +262,22 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
             changeSelectedRoom(JSON.parse(JSON.stringify(getSelectedRoom())));
         } else if (isSelectedNamespace(NAMESPACE_ID_DM)) {
             changeNamespace(NAMESPACE_ID_DM);          // Update list of rooms in namespace "DMs" (id 1) in case of new room
+        }
+    }
+
+    /**
+     * Messages sent after the initial data was loaded, before this socket could receive them. Known ones are skipped when saved.
+     */
+    function onMissedMessages(messages: Message[], namespaceID: number): void {
+        messages.forEach((message: Message) => namespaceID === NAMESPACE_ID_DM ? saveConversationMessage(message) : saveMessage(message, namespaceID));
+
+        if (isSelectedNamespace(namespaceID)) {
+            const room: Room | undefined = getSelectedRoom();
+            if (room) {
+                changeSelectedRoom(JSON.parse(JSON.stringify(room)));
+            } else {
+                changeNamespace(namespaceID);
+            }
         }
     }
 

@@ -1,4 +1,5 @@
 import type { Message } from "../../types";
+import mongoose from "mongoose";
 import { MessageModel } from "../schemas/messageSchema";
 import { assertString } from "../utils/validate";
 
@@ -24,6 +25,19 @@ export async function saveMessage(message: Message, clientId?: string): Promise<
 export async function getMessagesByRoomId(roomID: string, limit: number = 50): Promise<Message[]> {
     assertString(roomID, "roomID");
     const messages = await MessageModel.find({ to: roomID }).sort({ date: -1 }).limit(limit);
+
+    return messages.reverse().map(toMessage);
+}
+
+/**
+ * Messages from `since` on, in the given rooms, or (roomIDs null) in the user's private conversations. Newest 200 at most, oldest first.
+ * mongoose.trusted: these operators are written here, so sanitizeFilter must not treat them as values.
+ */
+export async function getMessagesSince(since: number, userID: string, roomIDs: string[] | null): Promise<Message[]> {
+    const scope = roomIDs
+        ? { to: mongoose.trusted({ $in: roomIDs }) }
+        : { public: false, $or: [{ from: userID }, { to: userID }] };
+    const messages = await MessageModel.find({ ...scope, date: mongoose.trusted({ $gte: since }) }).sort({ date: -1 }).limit(200);
 
     return messages.reverse().map(toMessage);
 }

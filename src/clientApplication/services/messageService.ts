@@ -4,12 +4,19 @@ import userStore from "../stores/UserStore";
 import type { Message, Room } from "../../types";
 
 /**
+ * A message can arrive twice: live and among the missed messages.
+ */
+function isStored(room: Room, message: Message): boolean {
+    return room.history.some((stored: Message) => stored.date === message.date && stored.from === message.from && stored.text === message.text);
+}
+
+/**
  * Public rooms have their own unique IDs and members always send messages to that room's ID. The namespace is the
  * one of the socket that received the message, not the namespace selected in the UI.
  */
 export function saveMessage(message: Message, namespaceId: number): void {
     const room: Room | undefined = namespaceStore.getNamespace(namespaceId).rooms.find((room: Room) => room.id === message.to);
-    if (room) {
+    if (room && !isStored(room, message)) {
         room.history.push(message);
         markReadIfSelected(room, message);
     }
@@ -44,6 +51,10 @@ export function saveConversationMessage(message: Message): void {
             history: []
         };
         namespace.rooms.push(room);
+    }
+
+    if (isStored(room, message)) {
+        return;
     }
 
     room.history.push(message);

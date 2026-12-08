@@ -2,6 +2,7 @@
  * Names of custom events used in the application.
  */
 export const CHAT_MESSAGE = 'chat-message';
+export const MISSED_MESSAGES = 'missed-messages';
 export const PRIVATE_MESSAGE = 'private-message';
 export const CHANGE_ROOM = 'change-room';
 export const USER_JOINED = 'user-joined';
