@@ -123,6 +123,29 @@ export function recordMembershipChange(userID: string): void {
 
 
 
+/*****************
+* Room creation  *
+*****************/
+
+// A new room is stored permanently and sent to every client, so each user (not each socket) may only create a few.
+const roomCreationLimiter = createRateLimiter(5, 60 * 60_000);
+
+export function isRoomCreationBlocked(userID: string): boolean {
+    return roomCreationLimiter.isLimited(userID);
+}
+
+/** Call this BEFORE the room is saved, with no await after isRoomCreationBlocked, so parallel requests cannot all slip in. */
+export function recordRoomCreation(userID: string): void {
+    roomCreationLimiter.hit(userID);
+}
+
+/** No room was created (for example because the name is taken). */
+export function forgiveRoomCreation(userID: string): void {
+    roomCreationLimiter.forgive(userID);
+}
+
+
+
 /********
 * Login *
 ********/

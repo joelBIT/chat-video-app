@@ -7,7 +7,7 @@ import { CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, isCommonRoom, LEAVE_ROOM, NAMES
 import { getRoomByID, saveRoom } from "../dao/roomDAO";
 import { getMessagesByRoomId, saveMessage } from "../dao/messageDAO";
 import { buildMessage, getClientId } from "../utils/messages";
-import { isLockedOut, isMembershipChangeBlocked, recordMembershipChange, recordPasswordAttempt, recordPasswordSuccess } from "../utils/rateLimit";
+import { forgiveRoomCreation, isRoomCreationBlocked, recordRoomCreation, isLockedOut, isMembershipChangeBlocked, recordMembershipChange, recordPasswordAttempt, recordPasswordSuccess } from "../utils/rateLimit";
 import { safeOn, sendAck } from "../utils/safeSocket";
 import { AppError } from "../errors/AppError";
 
@@ -31,9 +31,16 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
                 return sendAck(ackCallback, false, "A private room must have a password.");
             }
 
+            if (isRoomCreationBlocked(userID)) {
+                return sendAck(ackCallback, false, "You have created too many rooms. Try again later.");
+            }
+            recordRoomCreation(userID);
+
+            let isSaved: boolean = false;
             try {
                 // The namespace is forced; the client cannot create rooms elsewhere.
                 const persistedRoom: Room = await saveRoom({ ...room, namespaceId: NAMESPACE_ID_GAMES }, password);
+                isSaved = true;
                 await addUserToRoom(userID, persistedRoom.name);        // The creator is the first member
                 persistedRoom.members = [userID];
 
@@ -44,6 +51,9 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
                 sendAck(ackCallback, true, "Room created.");
             } catch (error) {
                 console.log(error);
+                if (!isSaved) {
+                    forgiveRoomCreation(userID);
+                }
                 sendAck(ackCallback, false, createRoomErrorMessage(error));
             }
         });
