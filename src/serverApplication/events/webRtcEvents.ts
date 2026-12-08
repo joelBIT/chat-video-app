@@ -132,6 +132,13 @@ export async function initializeWebRtcEvents(io: Server): Promise<void> {
                 return;                                     // Only the callee can deny a call
             }
 
+            // Already answered: the callee gave up without getting the server's confirmation (the ack timed out). Both are marked as in a
+            // call and the caller is in it, so end it like a call. DENY_CALL would only reset the caller.
+            if (offer.answer) {
+                await endCall(io, username, true);
+                return;
+            }
+
             await deleteOffersByParticipant(offererUsername);
             const offerer: ChatUser = await findUserByUsername(offererUsername);
             io.of(NAMESPACE_DM_ENDPOINT).to(offerer.id).emit(DENY_CALL, username);
