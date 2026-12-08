@@ -133,7 +133,7 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
             }
         });
 
-        safeOn(socket, LEAVE_ROOM, async (roomID: unknown) => {
+        safeOn(socket, LEAVE_ROOM, async (roomID: unknown, ackCallback: unknown) => {
             if (typeof roomID !== "string") {
                 return;
             }
@@ -145,14 +145,18 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
                 return;                 // Everybody stays a member of the common rooms (the client does not offer leaving them either)
             }
 
-            if (!(await isMember(userID, roomID)) || isMembershipChangeBlocked(userID)) {
-                return;                 // Nothing changes, so nothing is announced; or the user changes rooms too often
+            if (!(await isMember(userID, roomID))) {
+                return sendAck(ackCallback, true, "You are not in this room.");        // Nothing changes, so nothing is announced
+            }
+            if (isMembershipChangeBlocked(userID)) {
+                return sendAck(ackCallback, false, "You joined and left too many rooms. Try again in a minute.");
             }
 
             recordMembershipChange(userID);
             socket.leave(roomID);
             await removeUserFromRoom(userID, roomID);
             announce(io, socket, USER_LEFT, room, userID);
+            sendAck(ackCallback, true, "Left room.");
         });
     });
 }

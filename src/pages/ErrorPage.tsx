@@ -36,7 +36,7 @@ export function ErrorPage(): ReactElement {
                 <button className="app-button" onClick={() => window.location.reload()}> Reload the page </button>
             </section>
 
-            <p className="error-note"> Reloading the page signs you out. </p>
+            <p className="error-note"> Reloading the page normally keeps you signed in. </p>
         </main>
     );
 }

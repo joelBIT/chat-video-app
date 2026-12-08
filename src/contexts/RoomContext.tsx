@@ -4,12 +4,13 @@ import { multiplexSockets } from "../socket-client";
 import { useUser } from "../hooks";
 import { getUsersInRoom } from "../clientApplication/services/userService";
 import { isSelectedNamespace, setSelectedNamespaceId } from "../clientApplication/services/namespaceService";
-import { clearSelectedRoom, getRoom, getSelectedRoom, isSelectedRoom, saveRoom, setSelectedRoomId } from "../clientApplication/services/roomService";
+import { clearSelectedRoom, getRoom, getSelectedRoom, isMember, isSelectedRoom, saveRoom, setSelectedRoomId } from "../clientApplication/services/roomService";
 import { CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, LEAVE_ROOM, NAMESPACE_ID_DM, NAMESPACE_ID_GAMES, PRIVATE_MESSAGE, ROOM_ID_NONE } from "../serverApplication/utils/constants";
 
 export interface RoomContextProvider {
     selectedRoom: Room | undefined;
     roomParticipants: ChatUser[];
+    roomError: string;              // Why the last join or leave of a game room failed
     sendMessage: (text: string) => Promise<ActionState>;
     changeRoom: (room: Room) => void;
     leaveRoom: (room: Room) => void;
@@ -39,6 +40,7 @@ export function RoomProvider({ children }: { children: ReactNode }): ReactElemen
     const [roomParticipants, setRoomParticipants] = useState<ChatUser[]>([]);
     const unansweredSend = useRef<{ roomId: string, text: string, clientId: string } | undefined>(undefined);       // The last send that got no answer
     const { user } = useUser();
+    const [roomError, setRoomError] = useState<string>('');
     
     /**
      * Keep track of which room is currently selected. A room may be undefined if no room is selected.
@@ -54,6 +56,7 @@ export function RoomProvider({ children }: { children: ReactNode }): ReactElemen
      */
     function changeNamespace(namespaceID: number): void {
         if (!isSelectedNamespace(namespaceID)) {   // Clear selected room if changing to a different namespace
+            setRoomError('');
             clearSelectedRoom();
             setSelectedRoom(getSelectedRoom());     // Set undefined as selected room meaning no room is selected
         }
@@ -67,8 +70,13 @@ export function RoomProvider({ children }: { children: ReactNode }): ReactElemen
      */
     function changeRoom(room: Room): void {
         if (!isSelectedRoom(room.id)) {
+            setRoomError('');
             if (room.namespaceId !== NAMESPACE_ID_DM) {                 // The DM socket has no handler for it: a conversation needs no joining
-                multiplexSockets[room.namespaceId].emit(CHANGE_ROOM, room.id);
+                if (room.namespaceId === NAMESPACE_ID_GAMES && !isMember(user.id, room.id)) {
+                    void joinPublicRoom(room);          // The server may refuse a new member
+                } else {
+                    multiplexSockets[room.namespaceId].emit(CHANGE_ROOM, room.id);
+                }
             }
             setRoomParticipants(getUsersInRoom(room.id, room.namespaceId));
             changeSelectedRoom(getRoom(room.id, room.namespaceId));
@@ -76,11 +84,42 @@ export function RoomProvider({ children }: { children: ReactNode }): ReactElemen
     }
 
     /**
+     * Join a public game room that the user is not a member of. The room is shown at once, and closed again if the join fails.
+     */
+    async function joinPublicRoom(room: Room): Promise<void> {
+        let response: ActionState;
+        try {
+            response = await multiplexSockets[room.namespaceId].timeout(5000).emitWithAck(CHANGE_ROOM, room.id, "");
+        } catch {
+            response = { success: false, message: "The room was not joined: the server did not respond." };
+        }
+
+        if (!response.success) {
+            setRoomError(response.message);
+            if (isSelectedRoom(room.id)) {
+                changeSelectedRoom(undefined);
+                setRoomParticipants([]);
+            }
+        }
+    }
+
+    /**
      * When the client leaves a room the selected room is set to undefined (if the user leaves the currently selected room) 
      * which forces the client to select another room.
      */
-    function leaveRoom(room: Room): void {
-        multiplexSockets[room.namespaceId].emit(LEAVE_ROOM, room.id, user.id);
+    async function leaveRoom(room: Room): Promise<void> {
+        setRoomError('');
+        let response: ActionState;
+        try {
+            response = await multiplexSockets[room.namespaceId].timeout(5000).emitWithAck(LEAVE_ROOM, room.id);
+        } catch {
+            response = { success: false, message: "The server did not respond, so you may still be in the room." };
+        }
+
+        if (!response.success) {
+            setRoomError(response.message);
+            return;
+        }
         if (isSelectedRoom(room.id)) {      // Do not clear selected room if user leaves another room than the currently active.
             clearSelectedRoom();
             setSelectedRoom(getSelectedRoom());
@@ -175,7 +214,7 @@ export function RoomProvider({ children }: { children: ReactNode }): ReactElemen
     }
 
     return (
-        <RoomContext.Provider value={{ selectedRoom, roomParticipants, createGameRoom, createPrivateRoom, sendMessage, joinPrivateRoom, changeRoom, leaveRoom, changeSelectedRoom, setRoomParticipants, changeNamespace }}>
+        <RoomContext.Provider value={{ selectedRoom, roomParticipants, roomError, createGameRoom, createPrivateRoom, sendMessage, joinPrivateRoom, changeRoom, leaveRoom, changeSelectedRoom, setRoomParticipants, changeNamespace }}>
             { children }
         </RoomContext.Provider>
     );

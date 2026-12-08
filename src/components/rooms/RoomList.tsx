@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { useUser } from "../../hooks";
+import { useRoom, useUser } from "../../hooks";
 import { isSelectedNamespace } from "../../clientApplication/services/namespaceService";
 import { getSelectedNamespaceRooms, memberGameRooms, nonMemberGameRooms } from "../../clientApplication/services/roomService";
 import { HomeRoomCard, CreateRoomModal, GamesRoomCard } from "..";
@@ -14,6 +14,7 @@ import "./RoomList.css";
 export function RoomList(): ReactElement {
     const [openModal, setOpenModal] = useState<boolean>(false);
     const { user } = useUser();
+    const { roomError } = useRoom();
 
     /**
      * Create a new room within the Games namespace (id 2). If selected namespace is not 2, do nothing.
@@ -28,6 +29,7 @@ export function RoomList(): ReactElement {
         return (
             <section id="roomList">
                 <h1 className="rooms-title">Rooms</h1>
+                { roomError ? <p className="error-message" role="alert"> {roomError} </p> : <></> }
                 <ul className="rooms-list scrollable">
                     {
                         memberGameRooms(user.id).map((room: Room) => <GamesRoomCard key={room.id} room={room} />)
