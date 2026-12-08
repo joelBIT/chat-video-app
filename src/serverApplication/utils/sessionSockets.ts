@@ -11,6 +11,6 @@ export async function closeNamespaceSockets(io: Server, userID: string, keepSess
         const sockets = await io.of(endpoint).fetchSockets();
         sockets
             .filter((socket) => socket.data.userID === userID && socket.data.sessionId !== keepSessionId)
-            .forEach((socket) => socket.disconnect(true));
+            .forEach((socket) => socket.disconnect());      // Not disconnect(true): that closes the connection shared with the main socket
     }
 }
