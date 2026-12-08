@@ -27,7 +27,13 @@ export const messageSchema = new mongoose.Schema({
     date: {
         type: Number,
         required: [true, "Must know when the message was sent from the client"]
+    },
+    clientId: {
+        type: String        // Chosen by the sending client; the same sender and clientId can only be stored once (see the index below)
     }
-}, { timestamps: true }).index({ to: 1, date: -1 }).index({ from: 1, to: 1, date: -1 });
+}, { timestamps: true })
+    .index({ to: 1, date: -1 })
+    .index({ from: 1, to: 1, date: -1 })
+    .index({ from: 1, clientId: 1 }, { unique: true, partialFilterExpression: { clientId: { $type: "string" } } });
 
 export const MessageModel = mongoose.model('Message', messageSchema);

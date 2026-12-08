@@ -4,7 +4,7 @@ import { CHANGE_ROOM, CHAT_MESSAGE, isReadOnlyRoom, NAMESPACE_HOME_ENDPOINT, NAM
 import { saveMessage } from "../dao/messageDAO";
 import { getRoomByID } from "../dao/roomDAO";
 import { isAdmin } from "../dao/userDAO";
-import { buildMessage } from "../utils/messages";
+import { buildMessage, getClientId } from "../utils/messages";
 import { safeOn, sendAck } from "../utils/safeSocket";
 
 /**
@@ -51,7 +51,9 @@ export async function initializeHomeEvents(io: Server): Promise<void> {
                     return sendAck(ackCallback, false, "Only administrators can write in this room.");
                 }
 
-                await saveMessage(trusted);
+                if (!(await saveMessage(trusted, getClientId(message)))) {
+                    return sendAck(ackCallback, true, "Message sent.");         // Sent before: the first attempt was saved and sent on already
+                }
             } catch (error) {
                 console.log(error);
                 return sendAck(ackCallback, false, "The message could not be saved.");

@@ -1,4 +1,4 @@
-import { createContext, type ReactElement, type ReactNode, useState } from "react";
+import { createContext, type ReactElement, type ReactNode, useRef, useState } from "react";
 import type { Message, Room, ChatUser, ActionState } from "../types";
 import { multiplexSockets } from "../socket-client";
 import { useUser } from "../hooks";
@@ -21,6 +21,13 @@ export interface RoomContextProvider {
     joinPrivateRoom: (room: Room, password: string) => Promise<ActionState>;
 }
 
+/**
+ * An ID that is unique among the messages of one sender.
+ */
+function newClientId(): string {
+    return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
 export const RoomContext = createContext<RoomContextProvider | undefined>(undefined);
 
 /**
@@ -30,6 +37,7 @@ export const RoomContext = createContext<RoomContextProvider | undefined>(undefi
 export function RoomProvider({ children }: { children: ReactNode }): ReactElement {
     const [selectedRoom, setSelectedRoom] = useState<Room | undefined>(getSelectedRoom());
     const [roomParticipants, setRoomParticipants] = useState<ChatUser[]>([]);
+    const unansweredSend = useRef<{ roomId: string, text: string, clientId: string } | undefined>(undefined);       // The last send that got no answer
     const { user } = useUser();
     
     /**
@@ -136,8 +144,16 @@ export function RoomProvider({ children }: { children: ReactNode }): ReactElemen
         const message: Message = {text, from: user.id, to: selectedRoom.id, date: Date.now(), public: !isDirectMessage};
         const socket = multiplexSockets[isDirectMessage ? NAMESPACE_ID_DM : selectedRoom.namespaceId];
 
+        // No answer does not mean that the message was not saved. When the same text is sent again to the same room, it keeps its ID, and the
+        // server stores a message with an ID it has seen only once. An answer (accepted or refused) settles the attempt.
+        const unanswered = unansweredSend.current;
+        const clientId: string = unanswered && unanswered.roomId === message.to && unanswered.text === text ? unanswered.clientId : newClientId();
+        unansweredSend.current = { roomId: message.to, text, clientId };
+
         try {
-            return await socket.timeout(5000).emitWithAck(isDirectMessage ? PRIVATE_MESSAGE : CHAT_MESSAGE, message);
+            const response: ActionState = await socket.timeout(5000).emitWithAck(isDirectMessage ? PRIVATE_MESSAGE : CHAT_MESSAGE, { ...message, clientId });
+            unansweredSend.current = undefined;
+            return response;
         } catch {
             return { success: false, message: "The message was not sent: the server did not respond." };
         }

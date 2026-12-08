@@ -6,7 +6,7 @@ import type { ISocket } from "../interfaces";
 import { CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, isCommonRoom, LEAVE_ROOM, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_ID_GAMES, UPDATE_CUSTOM_GAME_ROOM, UPDATE_ROOMS, USER_JOINED, USER_LEFT } from "../utils/constants";
 import { getRoomByID, saveRoom } from "../dao/roomDAO";
 import { getMessagesByRoomId, saveMessage } from "../dao/messageDAO";
-import { buildMessage } from "../utils/messages";
+import { buildMessage, getClientId } from "../utils/messages";
 import { isLockedOut, isMembershipChangeBlocked, recordMembershipChange, registerFailure } from "../utils/rateLimit";
 import { safeOn, sendAck } from "../utils/safeSocket";
 import { AppError } from "../errors/AppError";
@@ -58,7 +58,9 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
             }
 
             try {
-                await saveMessage(trusted);
+                if (!(await saveMessage(trusted, getClientId(message)))) {
+                    return sendAck(ackCallback, true, "Message sent.");         // Sent before: the first attempt was saved and sent on already
+                }
             } catch (error) {
                 console.log(error);
                 return sendAck(ackCallback, false, "The message could not be saved.");

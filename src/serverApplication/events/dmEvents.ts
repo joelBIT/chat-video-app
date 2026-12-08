@@ -4,7 +4,7 @@ import type { Message, Room, ChatUser } from "../../types";
 import type { ISocket } from "../interfaces";
 import { CREATE_ROOM, NAMESPACE_DM_ENDPOINT, NAMESPACE_ID_DM, PRIVATE_MESSAGE } from "../utils/constants";
 import { saveMessage } from "../dao/messageDAO";
-import { buildMessage } from "../utils/messages";
+import { buildMessage, getClientId } from "../utils/messages";
 import { findUserById } from "../dao/userDAO";
 import { safeOn, sendAck } from "../utils/safeSocket";
 
@@ -60,8 +60,9 @@ export async function initializeDmEvents(io: Server): Promise<void> {
 
             try {
                 await findUserById(trusted.to);         // The recipient must exist
-                await saveMessage(trusted);
-                io.of(NAMESPACE_DM_ENDPOINT).to(trusted.to).to(trusted.from).emit(PRIVATE_MESSAGE, trusted);
+                if (await saveMessage(trusted, getClientId(message))) {         // false: sent before, and already sent on to both users
+                    io.of(NAMESPACE_DM_ENDPOINT).to(trusted.to).to(trusted.from).emit(PRIVATE_MESSAGE, trusted);
+                }
                 sendAck(ackCallback, true, "Message sent.");
             } catch (error) {
                 console.log(error);

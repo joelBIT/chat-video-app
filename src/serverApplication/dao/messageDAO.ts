@@ -2,8 +2,23 @@ import type { Message } from "../../types";
 import { MessageModel } from "../schemas/messageSchema";
 import { assertString } from "../utils/validate";
 
-export async function saveMessage(message: Message): Promise<void> {
-    await MessageModel.create(message);         // Errors propagate: a message that was not saved must not be acknowledged as sent
+/**
+ * Stores a message. With a clientId, a message that the sender already stored with the same clientId is not stored again: the sender
+ * sends it again when it got no answer, and the first attempt may well have been saved.
+ *
+ * @returns     true if the message was stored, false if it was stored before (then it must not be sent on to the clients again either)
+ */
+export async function saveMessage(message: Message, clientId?: string): Promise<boolean> {
+    try {
+        await MessageModel.create(clientId ? { ...message, clientId } : message);
+        return true;
+    } catch (error) {
+        if (clientId && (error as { code?: number }).code === 11000) {
+            return false;
+        }
+
+        throw error;            // A message that was not saved must not be acknowledged as sent
+    }
 }
 
 export async function getMessagesByRoomId(roomID: string, limit: number = 50): Promise<Message[]> {
