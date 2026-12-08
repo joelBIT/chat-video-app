@@ -16,7 +16,8 @@ export default function ProfilePage(): ReactElement {
     const { isReady, isResuming, updateUser } = useSocket();
     const { setRoomParticipants } = useRoom();
     const { activeCall, isCalling, isAnswering } = useMultiplex();
-    const [selectedAvatar, setSelectedAvatar] = useState<string>(user.avatar);
+    const [pickedAvatar, setSelectedAvatar] = useState<string | null>(null);      // null until the user picks one
+    const selectedAvatar: string = pickedAvatar ?? user.avatar;                 // The user may arrive after mounting (session resume)
     const [updatedResponse, setUpdatedResponse] = useState<ActionState>({message: '', success: false});
     const [isUpdating, setIsUpdating] = useState<boolean>(false);               // Drives the disabled button
     const updating = useRef<boolean>(false);                                    // Synchronous guard against updating twice

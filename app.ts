@@ -13,6 +13,7 @@ import {initializeMainNamespaceEvents} from "./src/serverApplication/events/main
 import {initializeWebRtcEvents} from "./src/serverApplication/events/webRtcEvents.ts";
 import userRouter from "./src/serverApplication/routes/userRoutes.ts";
 import { AppError } from "./src/serverApplication/errors/AppError.ts";
+import { PROFILE_URL, ROOMS_URL } from "./src/serverApplication/utils/constants.ts";
 import type { ActionState } from './src/types.ts';
 
 dotenv.config({ path: './config.env' });
@@ -27,6 +28,11 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true}));
 
 app.use('/register', userRouter);
+
+// The client-side routes get the application itself, so a refresh or a bookmark stays on that page.
+app.get([PROFILE_URL, ROOMS_URL], (_req, res) => {
+    res.sendFile("index.html", { root: import.meta.dirname + "/dist/" });
+});
 
 app.all('/{*path}', async (req, res) => {
     res.redirect(`https://${req.get('host')}`);
