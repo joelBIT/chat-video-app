@@ -25,6 +25,7 @@ let localStream: MediaStream;                           // Hold the local video 
 let remoteStream: MediaStream;                          // Hold the remote video stream
 let peerConnection: RTCPeerConnection | null;           // The peer connection that the two clients use to talk
 let didIOffer: boolean = false;                         // True if you initiated the call
+let listenerAbort: AbortController | null = null;       // Aborting it removes the listeners that were added to the peer connection
 
 const CONNECT_TIMEOUT_MS = 30_000;          // How long the media connection may take to come up once the offer and the answer have been exchanged
 const DISCONNECT_GRACE_MS = 10_000;         // How long a dropped media connection may take to recover (a network blip) before the call is given up
@@ -105,34 +106,26 @@ async function flushPendingCandidates(): Promise<void> {
  * A user must approve that the application uses media devices. 
  * The 'video' parameter is true if it is a video call, otherwise false (audio only).
  */
-function fetchUserMedia(video: boolean): Promise<void> {
-    return new Promise( async(resolve, reject) => {
-        try {
-            const videosEl: HTMLElement | null = document.querySelector('#videos');
-            if (videosEl) {
-                videosEl.style.display = "flex";
-            }
-            
-            const localVideoEl: HTMLVideoElement | null = document.querySelector('#local-video');
-            const stream: MediaStream = await navigator.mediaDevices.getUserMedia(video ? {
-                video: true,
-                audio: true
-            } : {
-                audio: true
-            });
+async function fetchUserMedia(video: boolean): Promise<void> {
+    const videosEl: HTMLElement | null = document.querySelector('#videos');
+    if (videosEl) {
+        videosEl.style.display = "flex";
+    }
 
-            if (localVideoEl) {
-                localVideoEl.style.display = "flex";
-                localVideoEl.srcObject = stream;
-            }
-            
-            localStream = stream;    
-            resolve();          // User approved
-        } catch (error) {
-            console.log(error);
-            reject(error);          // User did not approve
-        }
-    });
+    const localVideoEl: HTMLVideoElement | null = document.querySelector('#local-video');
+    const stream: MediaStream = await navigator.mediaDevices.getUserMedia(video ? {
+        video: true,
+        audio: true
+    } : {
+        audio: true
+    });                         // Rejects if the user did not approve
+
+    if (localVideoEl) {
+        localVideoEl.style.display = "flex";
+        localVideoEl.srcObject = stream;
+    }
+
+    localStream = stream;
 }
 
 /**
@@ -154,64 +147,59 @@ export async function addAnswer(offer: Offer) {
  * Tracks are the fundamental, individual components of real-time communication sent between peers, 
  * enabling functionalities like pausing video while keeping audio active, or managing multi-camera setups.
  */
-function createPeerConnection(username: string, offer?: Offer): Promise<void> {
-    return new Promise( async(resolve, reject) => {
-        try {
-            peerConnection = await new RTCPeerConnection(peerConfiguration);
-            remoteStream = new MediaStream();
+async function createPeerConnection(username: string, offer?: Offer): Promise<void> {
+    listenerAbort?.abort();                     // Listeners of an earlier connection must not outlive it
+    const abort = new AbortController();
+    listenerAbort = abort;
+    const { signal } = abort;                   // Every listener below is removed together when the call is closed (see closeVideoCall)
 
-            const remoteVideoEl: HTMLVideoElement | null = document.querySelector('#remote-video');
-            if (remoteVideoEl) {
-                remoteVideoEl.srcObject = remoteStream;
-            }
+    const connection = new RTCPeerConnection(peerConfiguration);
+    peerConnection = connection;
+    remoteStream = new MediaStream();
 
-            localStream.getTracks().forEach((track: MediaStreamTrack) => {
-                //add localtracks so that they can be sent once the connection is established
-                peerConnection?.addTrack(track, localStream);
-            })
+    const remoteVideoEl: HTMLVideoElement | null = document.querySelector('#remote-video');
+    if (remoteVideoEl) {
+        remoteVideoEl.srcObject = remoteStream;
+    }
 
-            peerConnection.addEventListener("signalingstatechange", e => {
-                console.log(e);
-                console.log(peerConnection?.signalingState);
-            });
-
-            peerConnection.addEventListener('icecandidate', (e: RTCPeerConnectionIceEvent) => {
-                if (e.candidate) {
-                    multiplexSockets[NAMESPACE_ID_DM].emit(SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER, {
-                        iceCandidate: e.candidate,
-                        iceUserName: username,
-                        didIOffer
-                    });
-                }
-            })
-            
-            peerConnection.addEventListener('track', (e: RTCTrackEvent) => {
-                e.streams[0].getTracks().forEach((track: MediaStreamTrack) => {
-                    remoteStream.addTrack(track);
-                });
-            })
-
-            const connection: RTCPeerConnection = peerConnection;
-            connection.addEventListener("connectionstatechange", () => onConnectionStateChange(connection));
-            connection.addEventListener("iceconnectionstatechange", () => {
-                if (connection.iceConnectionState === "failed") {
-                    failCall(connection);
-                }
-            });
-
-            if (offer) {
-                // This won't be set when called from call();
-                // Will be set when we call from answerOffer()
-                await peerConnection.setRemoteDescription(offer.offer);
-                await flushPendingCandidates();
-            }
-
-            resolve();
-        } catch (error) {
-            console.log(error);
-            reject(error);
-        }
+    localStream.getTracks().forEach((track: MediaStreamTrack) => {
+        //add localtracks so that they can be sent once the connection is established
+        connection.addTrack(track, localStream);
     });
+
+    connection.addEventListener("signalingstatechange", () => {
+        console.log(connection.signalingState);
+    }, { signal });
+
+    connection.addEventListener('icecandidate', (e: RTCPeerConnectionIceEvent) => {
+        if (e.candidate) {
+            multiplexSockets[NAMESPACE_ID_DM].emit(SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER, {
+                iceCandidate: e.candidate,
+                iceUserName: username,
+                didIOffer
+            });
+        }
+    }, { signal });
+
+    connection.addEventListener('track', (e: RTCTrackEvent) => {
+        e.streams[0].getTracks().forEach((track: MediaStreamTrack) => {
+            remoteStream.addTrack(track);
+        });
+    }, { signal });
+
+    connection.addEventListener("connectionstatechange", () => onConnectionStateChange(connection), { signal });
+    connection.addEventListener("iceconnectionstatechange", () => {
+        if (connection.iceConnectionState === "failed") {
+            failCall(connection);
+        }
+    }, { signal });
+
+    if (offer) {
+        // This won't be set when called from call();
+        // Will be set when we call from answerOffer()
+        await connection.setRemoteDescription(offer.offer);
+        await flushPendingCandidates();
+    }
 }
 
 /**
@@ -321,14 +309,10 @@ export function closeVideoCall(): void {
     didIOffer = false;                                                              // Otherwise a later answerer tags its candidates as the caller's
     pendingCandidates = [];
 
-    if (peerConnection) {
-        peerConnection.ontrack = null;
-        peerConnection.onicecandidate = null;
-        peerConnection.oniceconnectionstatechange = null;
-        peerConnection.onsignalingstatechange = null;
-        peerConnection.onicegatheringstatechange = null;
-        peerConnection.onnegotiationneeded = null;
+    listenerAbort?.abort();                                                         // Removes the listeners that createPeerConnection added
+    listenerAbort = null;
 
+    if (peerConnection) {
         const remoteVideoEl: HTMLVideoElement | null = document.querySelector('#remote-video');
         if (remoteVideoEl && remoteVideoEl.srcObject && remoteVideoEl.srcObject instanceof MediaStream) {
             remoteVideoEl.srcObject.getTracks().forEach((track: MediaStreamTrack) => track.stop());
