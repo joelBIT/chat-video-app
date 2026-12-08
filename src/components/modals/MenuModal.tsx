@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { useRoom } from "../../hooks";
 import type { ActionState, ChatUser } from "../../types";
 
 import "./MenuModal.css";
 
 /**
- * This menu modal is opened when a member card is clicked.
+ * This menu modal is opened when a member card is clicked. A press outside the modal closes it, except on the card that opened it (anchorRef):
+ * that card toggles the modal itself with its click. Otherwise the press would close the modal and the click right after it would open it again.
  */
-export function MenuModal({member, isOpen, close}: {member: ChatUser, isOpen: boolean, close: () => void}): ReactElement {
+export function MenuModal({member, isOpen, close, anchorRef}: {member: ChatUser, isOpen: boolean, close: () => void, anchorRef?: RefObject<HTMLElement | null>}): ReactElement {
     const modalRef = useRef<HTMLDivElement>(null);
     const [errorMessage, setErrorMessage] = useState<string>('');
     const { createPrivateRoom } = useRoom();
@@ -25,7 +26,7 @@ export function MenuModal({member, isOpen, close}: {member: ChatUser, isOpen: bo
 
     function handleClickOutside(e: any): void {
         const value = e.target instanceof HTMLElement ? e.target : undefined;
-        if (value && modalRef.current && !modalRef.current?.contains(value)) {
+        if (value && modalRef.current && !modalRef.current.contains(value) && !anchorRef?.current?.contains(value)) {
             close();
         }
     };
