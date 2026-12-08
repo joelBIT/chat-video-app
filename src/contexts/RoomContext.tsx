@@ -67,7 +67,9 @@ export function RoomProvider({ children }: { children: ReactNode }): ReactElemen
      */
     function changeRoom(room: Room): void {
         if (!isSelectedRoom(room.id)) {
-            multiplexSockets[room.namespaceId].emit(CHANGE_ROOM, room.id);
+            if (room.namespaceId !== NAMESPACE_ID_DM) {                 // The DM socket has no handler for it: a conversation needs no joining
+                multiplexSockets[room.namespaceId].emit(CHANGE_ROOM, room.id);
+            }
             setRoomParticipants(getUsersInRoom(room.id, room.namespaceId));
             changeSelectedRoom(getRoom(room.id, room.namespaceId));
         }

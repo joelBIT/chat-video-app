@@ -30,6 +30,10 @@ export async function initializeHomeEvents(io: Server): Promise<void> {
                     return;
                 }
 
+                if (socket.rooms.has(roomID)) {
+                    return;             // Joined when the socket connected (the common rooms), and announced then. Nothing changes by clicking it.
+                }
+
                 socket.join(roomID);
                 io.of(NAMESPACE_HOME_ENDPOINT).emit(USER_JOINED, roomID, userID, NAMESPACE_ID_HOME);
             } catch (error) {

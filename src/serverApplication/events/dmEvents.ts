@@ -32,14 +32,13 @@ export async function initializeDmEvents(io: Server): Promise<void> {
             }
 
             try {
-                const sender: ChatUser = await findUserById(userID);
-                const recipient: ChatUser = await findUserById(recipientID);
-                if (sender.id === recipient.id) {
+                if (recipientID === userID) {
                     return ackCallback({ room: null });
                 }
 
-                const messages: Message[] = await getPrivateConversation(sender.id, recipient.id);
-                const members = [sender.id, recipient.id];
+                const recipient: ChatUser = await findUserById(recipientID);          // The recipient must exist. The sender is the signed-in user, no lookup needed
+                const messages: Message[] = await getPrivateConversation(userID, recipient.id);
+                const members = [userID, recipient.id];
 
                 const room: Room = { id: recipient.id, name: recipient.username, namespaceId: NAMESPACE_ID_DM, private: true, members, history: [...messages] };
                 ackCallback({ room });
