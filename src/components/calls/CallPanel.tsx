@@ -10,12 +10,12 @@ import "./CallPanel.css";
  * The local video is muted, otherwise the user hears their own microphone.
  */
 export function CallPanel(): ReactElement {
-    const { activeCall, isCalling, remoteUsername, hangup, cancelOffer } = useMultiplex();
+    const { activeCall, isCalling, isAnswering, remoteUsername, hangup, cancelOffer } = useMultiplex();
     const { user } = useUser();
 
     return (
         <section id="callPanel">
-            <section id="videos" className={isCalling || activeCall ? "show-videos" : "hide-videos"}>
+            <section id="videos" className={isCalling || isAnswering || activeCall ? "show-videos" : "hide-videos"}>
                 <video id="local-video" className="video-player" autoPlay playsInline muted />
 
                 <video id="remote-video" className="video-player" autoPlay playsInline />
@@ -25,6 +25,12 @@ export function CallPanel(): ReactElement {
                 activeCall ?
                     <section className="call-text__section">
                         <p className="call__text"> In a call with {remoteUsername} </p>
+                        <button className="app-button" onClick={() => hangup(user.username)}> Hangup </button>
+                    </section>
+                :
+                isAnswering ?
+                    <section className="call-text__section">
+                        <p className="call__text" role="status"> Connecting to {remoteUsername}... </p>
                         <button className="app-button" onClick={() => hangup(user.username)}> Hangup </button>
                     </section>
                 :

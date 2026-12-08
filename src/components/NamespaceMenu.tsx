@@ -15,8 +15,8 @@ export function NamespaceMenu(): ReactElement {
     const location = useLocation();
     const { logout } = useSocket();
     const { changeNamespace } = useRoom();
-    const { activeCall, isCalling } = useMultiplex();
-    const isLocked: boolean = activeCall || isCalling;          // The user stays in the conversation of the call
+    const { activeCall, isCalling, isAnswering } = useMultiplex();
+    const isLocked: boolean = activeCall || isCalling || isAnswering;          // The user stays in the conversation of the call
 
     /**
      * Only change namespace if chosen namespace is not already the selected namespace. During a call the namespace cannot be changed

@@ -19,6 +19,7 @@ export interface MultiplexContextProvider {
     incomingCall: boolean;
     activeCall: boolean;
     isCalling: boolean;
+    isAnswering: boolean;                   // An incoming call was accepted and is being set up
     remoteUsername: string;                 // Username of the remote user in a call/offer
     answerCall: () => Promise<void>;
     denyCall: () => void;
@@ -41,6 +42,8 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     const [incomingCall, setIncomingCall] = useState<boolean>(false);
     const [isCalling, setIsCalling] = useState<boolean>(false);
     const [activeCall, setActiveCall] = useState<boolean>(false);
+    const [isAnswering, setIsAnswering] = useState<boolean>(false);
+    const answeringFromRef = useRef<string>('');        // The caller being answered. A ref, because the socket handlers cannot read fresh state
     const [offers, setOffers] = useState<Offer[]>([]);
     const [remoteUsername, setRemoteUsername] = useState<string>('');
     const [callError, setCallError] = useState<string>('');
@@ -132,6 +135,8 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
      */
     function onCallEnded(): void {
         closeVideoCall();
+        answeringFromRef.current = '';
+        setIsAnswering(false);
         setIncomingCall(false);
         setActiveCall(false);
         setIsCalling(false);
@@ -271,6 +276,8 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
         }
 
         closeVideoCall();
+        answeringFromRef.current = '';
+        setIsAnswering(false);
         setIncomingCall(false);
         setActiveCall(false);
         setIsCalling(false);
@@ -297,6 +304,9 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
 
         setCallError('');
         setIncomingCall(false);
+        answeringFromRef.current = offer.offererUserName;
+        setRemoteUsername(offer.offererUserName);
+        setIsAnswering(true);                       // Shows the Hangup button and locks the conversation
         try {
             if (!(await answerOffer(offer))) {
                 return;                     // Abandoned meanwhile (logout, lost connection): the call state is already reset
@@ -308,11 +318,14 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
                     ? ERROR_CALL_UNAVAILABLE
                     : "Could not answer the call. Check that the browser may use your microphone and camera."
             );
+            answeringFromRef.current = '';
+            setIsAnswering(false);
             denyCall();
             return;
         }
 
-        setRemoteUsername(offer.offererUserName);
+        answeringFromRef.current = '';
+        setIsAnswering(false);
         setActiveCall(true);
         setOffers([]);
     }
@@ -356,6 +369,8 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
      */
     function hangup(username: string): void {
         closeVideoCall();
+        answeringFromRef.current = '';
+        setIsAnswering(false);
         setIncomingCall(false);
         setActiveCall(false);
         setIsCalling(false);
@@ -390,6 +405,11 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
      */
     function onNewOfferCancelled(callerUsername: string): void {
         setCallError(`${callerUsername} cancelled the call.`);
+        if (answeringFromRef.current === callerUsername) {
+            closeVideoCall();                       // Stops the answer that is being set up
+            answeringFromRef.current = '';
+            setIsAnswering(false);
+        }
         const remainingOffers: Offer[] = offers.filter((offer: Offer) => offer.offererUserName !== callerUsername);
         setOffers([...remainingOffers]);
         setRemoteUsername('');
@@ -428,7 +448,7 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     }
 
     return (
-        <MultiplexContext.Provider value={{ incomingCall, callError, activeCall, isCalling, remoteUsername, connectMultiplexSockets, disconnectMultiplexSockets, cancelOffer, answerCall, denyCall, initiateCall, hangup }}>
+        <MultiplexContext.Provider value={{ incomingCall, callError, activeCall, isCalling, isAnswering, remoteUsername, connectMultiplexSockets, disconnectMultiplexSockets, cancelOffer, answerCall, denyCall, initiateCall, hangup }}>
             { children }
         </MultiplexContext.Provider>
     );

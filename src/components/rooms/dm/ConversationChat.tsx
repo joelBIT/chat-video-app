@@ -16,7 +16,7 @@ export function ConversationChat(): ReactElement {
     const [isSending, setIsSending] = useState<boolean>(false);                 // Drives the read-only input
     const sending = useRef<boolean>(false);                                     // Synchronous guard against sending twice
     const { selectedRoom, sendMessage } = useRoom();
-    const { activeCall, isCalling } = useMultiplex();
+    const { activeCall, isCalling, isAnswering } = useMultiplex();
 
     /**
      * Send a DM to another user. The text stays in the input until the server has accepted the message. If the server rejects it,
@@ -62,7 +62,7 @@ export function ConversationChat(): ReactElement {
     }
     
     return (
-        <section id="conversationChat" className={activeCall || isCalling ? "inCall-lock-room" : ""}>
+        <section id="conversationChat" className={activeCall || isCalling || isAnswering ? "inCall-lock-room" : ""}>
             <ConversationHeader />
 
             <section id="message-area" className="scrollable">

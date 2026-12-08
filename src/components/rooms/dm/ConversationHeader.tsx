@@ -27,12 +27,12 @@ function findRemoteUser(username: string | undefined): ChatUser | undefined {
 export function ConversationHeader(): ReactElement | null {
     const { user } = useUser();
     const { selectedRoom } = useRoom();
-    const { activeCall, isCalling, remoteUsername, initiateCall } = useMultiplex();
+    const { activeCall, isCalling, isAnswering, remoteUsername, initiateCall } = useMultiplex();
 
     // During a call (or while ringing) the other user is the one of the call, whichever conversation is selected. Otherwise it is the
     // partner of the selected conversation. Derived on every render, so it follows the selection. (remoteUsername is also set while a
     // call is only incoming, so it is not used for that.)
-    const inCall: boolean = activeCall || isCalling;
+    const inCall: boolean = activeCall || isCalling || isAnswering;
     const remoteUser = findRemoteUser(inCall ? remoteUsername : selectedRoom?.name);
     if (!remoteUser) {
         return null;

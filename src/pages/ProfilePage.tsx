@@ -15,7 +15,7 @@ export default function ProfilePage(): ReactElement {
     const { user, setUserInformation } = useUser();
     const { isReady, isResuming, updateUser } = useSocket();
     const { setRoomParticipants } = useRoom();
-    const { activeCall, isCalling } = useMultiplex();
+    const { activeCall, isCalling, isAnswering } = useMultiplex();
     const [selectedAvatar, setSelectedAvatar] = useState<string>(user.avatar);
     const [updatedResponse, setUpdatedResponse] = useState<ActionState>({message: '', success: false});
     const [isUpdating, setIsUpdating] = useState<boolean>(false);               // Drives the disabled button
@@ -29,7 +29,7 @@ export default function ProfilePage(): ReactElement {
         return <Navigate to={HOME_URL} replace />;
     }
 
-    if (activeCall || isCalling) {
+    if (activeCall || isCalling || isAnswering) {
         return <Navigate to={ROOMS_URL} replace />;         // The user stays in the conversation of the call
     }
 
