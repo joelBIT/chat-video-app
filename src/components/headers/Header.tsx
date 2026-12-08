@@ -6,7 +6,7 @@ import "./Header.css";
 
 export function Header(): ReactElement {
     const { isConnected } = useSocket();
-    const { incomingCall, callError, answerCall, denyCall } = useMultiplex();
+    const { incomingCall, answerCall, denyCall } = useMultiplex();
 
     return (
         <header id="header"> 
@@ -16,9 +16,7 @@ export function Header(): ReactElement {
             </section>
             
             <h1 className="app-title"> Chat App </h1>
-            {
-                callError.length > 0 ? <p className="error-message" role="alert"> {callError} </p> : <div />
-            }
+            <div />
             <div />
 
             {

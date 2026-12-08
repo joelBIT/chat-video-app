@@ -30,6 +30,10 @@
         }
     }
 
+    & .conversationHeader__error {
+        margin-right: auto;             /* The notice on the left, the call buttons or status stay on the right */
+    }
+
     & .app-button {
         align-self: center;
     }

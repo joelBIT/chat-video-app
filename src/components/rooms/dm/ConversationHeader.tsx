@@ -27,7 +27,7 @@ function findRemoteUser(username: string | undefined): ChatUser | undefined {
 export function ConversationHeader(): ReactElement | null {
     const { user } = useUser();
     const { selectedRoom } = useRoom();
-    const { activeCall, isCalling, isAnswering, remoteUsername, initiateCall } = useMultiplex();
+    const { activeCall, isCalling, isAnswering, remoteUsername, initiateCall, callError } = useMultiplex();
 
     // During a call (or while ringing) the other user is the one of the call, whichever conversation is selected. Otherwise it is the
     // partner of the selected conversation. Derived on every render, so it follows the selection. (remoteUsername is also set while a
@@ -45,12 +45,16 @@ export function ConversationHeader(): ReactElement | null {
         initiateCall(user.username, remoteUser!.username, video);
     }
 
+    // Why a call was declined, cancelled or failed. Cleared by itself after a few seconds (see MultiplexContext).
+    const notice = callError ? <p className="error-message conversationHeader__error" role="alert"> {callError} </p> : null;
+
     // Only a participant in the call may hang up. Other users are shown text instead of the call buttons.
     const isInACall: boolean = remoteUser.username !== remoteUsername && remoteUser.inCall;
 
     if (isInACall) {
         return (
             <section id="conversationHeader">
+                {notice}
                 <p className="conversationHeader__text"> {remoteUser.username} is in a call </p>
             </section>
         );
@@ -59,6 +63,7 @@ export function ConversationHeader(): ReactElement | null {
     if (!remoteUser.online) {
         return (
             <section id="conversationHeader">
+                {notice}
                 <p className="conversationHeader__text"> {remoteUser.username} is not online </p>
             </section>
         );
@@ -66,6 +71,7 @@ export function ConversationHeader(): ReactElement | null {
 
     return (
         <section id="conversationHeader">
+            {notice}
             {
                 inCall ? <p className="conversationHeader__text"> In a call with {remoteUser.username} </p>
                 :
