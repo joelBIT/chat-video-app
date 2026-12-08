@@ -53,7 +53,7 @@ export function isCommonRoom(roomName: string): boolean {
 }
 
 /**
- * Rooms that nobody can write to through the chat: they only show what is put there from outside the chat (a script or the database).
+ * Rooms that only administrators can write to (see ChatUser.admin); everybody else can only read them.
  */
 export function isReadOnlyRoom(roomName: string): boolean {
     return roomName === ROOM_NAME_ANNOUNCEMENTS;

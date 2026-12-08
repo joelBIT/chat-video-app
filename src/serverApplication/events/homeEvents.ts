@@ -3,6 +3,7 @@ import type { ISocket } from "../interfaces";
 import { CHANGE_ROOM, CHAT_MESSAGE, isReadOnlyRoom, NAMESPACE_HOME_ENDPOINT, NAMESPACE_ID_HOME, USER_JOINED } from "../utils/constants";
 import { saveMessage } from "../dao/messageDAO";
 import { getRoomByID } from "../dao/roomDAO";
+import { isAdmin } from "../dao/userDAO";
 import { buildMessage } from "../utils/messages";
 import { safeOn, sendAck } from "../utils/safeSocket";
 
@@ -46,8 +47,8 @@ export async function initializeHomeEvents(io: Server): Promise<void> {
             }
 
             try {
-                if (isReadOnlyRoom((await getRoomByID(trusted.to)).name)) {
-                    return sendAck(ackCallback, false, "This room is read-only.");
+                if (isReadOnlyRoom((await getRoomByID(trusted.to)).name) && !(await isAdmin(userID))) {
+                    return sendAck(ackCallback, false, "Only administrators can write in this room.");
                 }
 
                 await saveMessage(trusted);

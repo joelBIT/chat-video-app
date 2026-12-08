@@ -29,7 +29,8 @@ export type ChatUser = {
     avatar: string,
     inCall: boolean,
     online: boolean,
-    lastActive: number      // When the user was last active (datetime when logging in/logging out)
+    lastActive: number,     // When the user was last active (datetime when logging in/logging out)
+    admin?: boolean         // true for an administrator, who may write in the read-only rooms (Announcements)
 }
 
 export type ActionState = {

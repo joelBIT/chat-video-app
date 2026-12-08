@@ -77,6 +77,14 @@ export async function getHashedPasswordForUsername(username: string): Promise<st
 }
 
 /**
+ * @returns true if the user is an administrator
+ */
+export async function isAdmin(userID: string): Promise<boolean> {
+    assertString(userID, "userID");
+    return (await User.exists({ _id: userID, role: "admin" })) !== null;
+}
+
+/**
  * Starts a new session for the user, which ends the previous one: only the token of the newest session is accepted from now on.
  * @returns the ID of the new session
  */
@@ -129,6 +137,7 @@ function mapDatabaseUser(user: any): ChatUser {
         avatar: user.avatar,
         inCall: user.inCall,
         online: user.online,
-        lastActive: user.lastActive
+        lastActive: user.lastActive,
+        admin: user.role === "admin"
     }
 }

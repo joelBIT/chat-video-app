@@ -15,7 +15,7 @@ export default function RoomsPage(): ReactElement {
     const { roomParticipants, selectedRoom } = useRoom();
 
     if (isResuming) {
-        return <main id="roomsPage"><p role="status"> Restoring your session… </p></main>;          // After a page refresh: do not send the user to the sign-in page
+        return <main id="roomsPage"><p role="status"> Restoring your session... </p></main>;          // After a page refresh: do not send the user to the sign-in page
     }
 
     if (!isReady) {

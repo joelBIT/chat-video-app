@@ -22,7 +22,7 @@ export default function ProfilePage(): ReactElement {
     const updating = useRef<boolean>(false);                                    // Synchronous guard against updating twice
 
     if (isResuming) {
-        return <main id="profilePage"><p role="status" className="restore-text"> Restoring your session... </p></main>;        // After a page refresh: do not send the user to the sign-in page
+        return <main id="profilePage"><p role="status"> Restoring your session... </p></main>;        // After a page refresh: do not send the user to the sign-in page
     }
 
     if (!isReady) {
@@ -47,7 +47,7 @@ export default function ProfilePage(): ReactElement {
         setIsUpdating(true);
         setUpdatedResponse({ message: '', success: false });
         try {
-            const updatedUser: ChatUser = { username: user.username, id: user.id, avatar: selectedAvatar, online: user.online, inCall: user.inCall, lastActive: user.lastActive };
+            const updatedUser: ChatUser = { ...user, avatar: selectedAvatar };         // Spread: keeps every other field, such as admin
             const response: ActionState = await updateUser(updatedUser);
             if (response.success) {
                 setUserInformation(updatedUser);

@@ -28,6 +28,11 @@ export const userSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
+    role: {                         // Set in the database only (db.users.updateOne({ username }, { $set: { role: "admin" } })): the chat cannot grant it
+        type: String,
+        enum: ["user", "admin"],
+        default: "user"
+    },
     sessionId: {                    // The current session of the user: null when signed out. Only the token of this session is accepted
         type: String,
         default: null
