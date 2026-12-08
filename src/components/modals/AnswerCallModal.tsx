@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useRef } from 'react';
+import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { useNavigate } from "react-router";
 import { useMultiplex, useRoom } from '../../hooks';
 import { NAMESPACE_ID_DM, ROOMS_URL } from '../../serverApplication/utils/constants';
@@ -13,14 +13,19 @@ import "./AnswerCallModal.css";
  */
 export function AnswerCallModal({ answerCall, denyCall }: { answerCall: () => void, denyCall: () => void }): ReactElement {
     const dialogRef = useRef<HTMLDialogElement>(null);
+    const [isAccepting, setIsAccepting] = useState<boolean>(false);         // Drives the disabled button
+    const accepting = useRef<boolean>(false);                               // Synchronous guard against answering twice
+    const isOpen = useRef<boolean>(false);                                  // False once the modal is gone (denied, or the caller cancelled)
     const navigate = useNavigate();
     const { changeRoom, changeNamespace, createPrivateRoom } = useRoom();
     const { remoteUsername } = useMultiplex();
 
     useEffect(() => {
+        isOpen.current = true;
         if (!dialogRef.current?.open) {
             dialogRef.current?.showModal();
         }
+        return () => { isOpen.current = false; };
     }, []);
 
     /**
@@ -29,6 +34,12 @@ export function AnswerCallModal({ answerCall, denyCall }: { answerCall: () => vo
      * call from being answered: the call panel is shown on every page.
      */
     async function acceptCall(): Promise<void> {
+        if (accepting.current) {
+            return;
+        }
+        accepting.current = true;
+        setIsAccepting(true);
+
         changeNamespace(NAMESPACE_ID_DM);
 
         try {
@@ -42,6 +53,10 @@ export function AnswerCallModal({ answerCall, denyCall }: { answerCall: () => vo
             console.log(error);
         }
 
+        if (!isOpen.current) {
+            return;                 // Hung up or cancelled while the conversation was being opened: do not answer
+        }
+
         navigate(ROOMS_URL, { replace: true });
         answerCall();
     }
@@ -52,7 +67,7 @@ export function AnswerCallModal({ answerCall, denyCall }: { answerCall: () => vo
 
             <section className='answerCallModal__buttons'>
                 <button onClick={denyCall} className="app-button"> Hangup </button>
-                <button onClick={acceptCall} className="app-button"> Answer </button>
+                <button onClick={acceptCall} className="app-button" disabled={isAccepting}> Answer </button>
             </section>
         </dialog>
     );
