@@ -18,6 +18,13 @@ export interface SocketContextProvider {
     updateUser: (updatedUser: ChatUser) => Promise<ActionState>;
 }
 
+/**
+ * Signs in with the session token, read on every (re)connect: the token is replaced at each sign in.
+ */
+function tokenAuth(callback: (auth: object) => void): void {
+    callback({ token: session.token });
+}
+
 export const SocketContext = createContext<SocketContextProvider | undefined>(undefined);
 
 /**
@@ -26,7 +33,7 @@ export const SocketContext = createContext<SocketContextProvider | undefined>(un
  * After a successful connection the server sends the namespaces to this client (onNamespaces function).
  *
  * A dropped connection (network blip, server restart) does not sign the user out: the pages stay as they are and a banner tells that
- * the client is reconnecting. Socket.IO retries by itself and the main socket signs in again with the stored credentials. The user
+ * the client is reconnecting. Socket.IO retries by itself and the main socket signs in again with the session token. The user
  * only ends up on the sign-in page when the connection cannot come back (the server closed it, or refused the new sign-in).
  */
 export function SocketProvider({ children }: { children: ReactNode }): ReactElement {
@@ -76,7 +83,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         socket.io.on("reconnect", onReconnect);     // Manager event
 
         if (session.token && !socket.connected) {
-            socket.auth = (callback: (auth: object) => void) => callback({ token: session.token });        // Read on every (re)connect: the token is replaced at each sign in
+            socket.auth = tokenAuth;
             socket.connect();
         }
 
@@ -118,6 +125,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         const isFirstSignIn: boolean = isSelectedNamespace(NAMESPACE_ID_NONE);       // Nothing is selected until the first sign in, and again after a logout
 
         session.token = token;                  // Must be set before the multiplex sockets connect
+        socket.auth = tokenAuth;                // Reconnects must not resend the password: that would replace a newer session on another device
         setCurrentUserID(user.id);
         setUserInformation(user);
         addAllUsers(members);
