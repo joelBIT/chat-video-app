@@ -95,6 +95,23 @@ export function registerFailure(key: string): void {
 
 
 
+/*********************
+* Room memberships   *
+*********************/
+
+// Joining and leaving a Games room is announced to every client (public rooms), so a user may only change memberships so often.
+const membershipLimiter = createRateLimiter(10, 60_000);
+
+export function isMembershipChangeBlocked(userID: string): boolean {
+    return membershipLimiter.isLimited(userID);
+}
+
+export function recordMembershipChange(userID: string): void {
+    membershipLimiter.hit(userID);
+}
+
+
+
 /********
 * Login *
 ********/

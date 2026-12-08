@@ -7,7 +7,7 @@ import { CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, isCommonRoom, LEAVE_ROOM, NAMES
 import { getRoomByID, saveRoom } from "../dao/roomDAO";
 import { getMessagesByRoomId, saveMessage } from "../dao/messageDAO";
 import { buildMessage } from "../utils/messages";
-import { isLockedOut, registerFailure } from "../utils/rateLimit";
+import { isLockedOut, isMembershipChangeBlocked, recordMembershipChange, registerFailure } from "../utils/rateLimit";
 import { safeOn, sendAck } from "../utils/safeSocket";
 import { AppError } from "../errors/AppError";
 
@@ -97,14 +97,22 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
                     }
                 }
 
+                if (!isRoomMember && isMembershipChangeBlocked(userID)) {
+                    return reply({ success: false, message: "You joined and left too many rooms. Try again in a minute." });
+                }
+
                 if (!isCommonRoom(room.name) && !isRoomMember) {
                     room.history = await getMessagesByRoomId(roomID);       // Password already verified above
                     io.of(NAMESPACE_GAMES_ENDPOINT).to(socket.id).emit(UPDATE_CUSTOM_GAME_ROOM, room);
                 }
 
-                socket.join(roomID);
-                await addUserToRoom(userID, room.name);
-                announce(io, socket, USER_JOINED, room, userID);
+                socket.join(roomID);            // Also for a member: a new connection must receive the messages of its rooms
+                if (!isRoomMember) {
+                    // Only a real change is announced. Choosing a room one is already in must not make every client receive an event.
+                    recordMembershipChange(userID);
+                    await addUserToRoom(userID, room.name);
+                    announce(io, socket, USER_JOINED, room, userID);
+                }
                 reply({ success: true, message: "Joined room." });
             } catch (error) {
                 console.log(error);
@@ -124,6 +132,11 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
                 return;                 // Everybody stays a member of the common rooms (the client does not offer leaving them either)
             }
 
+            if (!(await isMember(userID, roomID)) || isMembershipChangeBlocked(userID)) {
+                return;                 // Nothing changes, so nothing is announced; or the user changes rooms too often
+            }
+
+            recordMembershipChange(userID);
             socket.leave(roomID);
             await removeUserFromRoom(userID, roomID);
             announce(io, socket, USER_LEFT, room, userID);
