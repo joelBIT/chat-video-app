@@ -82,15 +82,26 @@ export function clientKey(address: string | undefined): string {
 * Room passwords  *
 ******************/
 
-// Limits failed password attempts per user.
+// Limits failed password attempts per user (not per socket, so more connections do not give more guesses).
 const roomPasswordLimiter = createRateLimiter(5, 60_000);
 
 export function isLockedOut(key: string): boolean {
     return roomPasswordLimiter.isLimited(key);
 }
 
-export function registerFailure(key: string): void {
+/**
+ * Counts an attempt. Call this BEFORE the password is checked, right after isLockedOut with no await in between: checking is slow, so
+ * parallel attempts would otherwise all pass the limit before the first failure is recorded.
+ */
+export function recordPasswordAttempt(key: string): void {
     roomPasswordLimiter.hit(key);
+}
+
+/**
+ * A correct password gives back its own attempt only. Not a reset: knowing one room's password must not buy more guesses at another's.
+ */
+export function recordPasswordSuccess(key: string): void {
+    roomPasswordLimiter.forgive(key);
 }
 
 

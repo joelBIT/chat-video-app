@@ -7,7 +7,7 @@ import { CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, isCommonRoom, LEAVE_ROOM, NAMES
 import { getRoomByID, saveRoom } from "../dao/roomDAO";
 import { getMessagesByRoomId, saveMessage } from "../dao/messageDAO";
 import { buildMessage, getClientId } from "../utils/messages";
-import { isLockedOut, isMembershipChangeBlocked, recordMembershipChange, registerFailure } from "../utils/rateLimit";
+import { isLockedOut, isMembershipChangeBlocked, recordMembershipChange, recordPasswordAttempt, recordPasswordSuccess } from "../utils/rateLimit";
 import { safeOn, sendAck } from "../utils/safeSocket";
 import { AppError } from "../errors/AppError";
 
@@ -93,10 +93,11 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
                         return reply({ success: false, message: "Too many wrong passwords. Try again in a minute." });
                     }
 
+                    recordPasswordAttempt(userID);          // Before the slow check
                     if (typeof password !== "string" || !(await isCorrectPassword(room.name, password))) {
-                        registerFailure(userID);
                         return reply({ success: false, message: `Wrong password for room ${room.name}` });
                     }
+                    recordPasswordSuccess(userID);
                 }
 
                 if (!isRoomMember && isMembershipChangeBlocked(userID)) {
