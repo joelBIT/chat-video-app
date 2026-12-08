@@ -1,7 +1,7 @@
 import { type ReactElement, useRef, useState } from "react";
 import { Navigate } from "react-router";
 import { useMultiplex, useRoom, useSocket, useUser } from "../hooks";
-import { getUsersInSelectedRoom, saveUser } from "../clientApplication/services/userService";
+import { findUserByID, getUsersInSelectedRoom, saveUser } from "../clientApplication/services/userService";
 import { NamespaceMenu } from "../components";
 import type { ActionState, ChatUser } from "../types";
 import { HOME_URL, ROOMS_URL } from "../serverApplication/utils/constants";
@@ -47,7 +47,9 @@ export default function ProfilePage(): ReactElement {
         setIsUpdating(true);
         setUpdatedResponse({ message: '', success: false });
         try {
-            const updatedUser: ChatUser = { ...user, avatar: selectedAvatar };         // Spread: keeps every other field, such as admin
+            // Only the avatar is changed. The rest comes from the store, which receives the server's updates (online, inCall, lastActive),
+            // and not from the UserContext, whose copy can be older.
+            const updatedUser: ChatUser = { ...(findUserByID(user.id) ?? user), avatar: selectedAvatar };
             const response: ActionState = await updateUser(updatedUser);
             if (response.success) {
                 setUserInformation(updatedUser);

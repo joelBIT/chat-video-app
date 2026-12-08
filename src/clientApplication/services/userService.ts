@@ -71,6 +71,10 @@ export function findUserByID(userID: string): ChatUser | undefined {
     return userStore.findUserById(userID);
 }
 
+export function getUserByID(userID: string): ChatUser {
+    return userStore.getUserById(userID);
+}
+
 export function getUserByUsername(username: string): ChatUser {
     return userStore.getUserByUsername(username);
 }
@@ -81,4 +85,8 @@ export function resetUsers(): void {
 
 export function setCurrentUserID(userID: string): void {
     userStore.setCurrentUserId(userID);
+}
+
+export function isCurrentUser(userID: string): boolean {
+    return userID !== "" && userStore.getCurrentUserId() === userID;
 }

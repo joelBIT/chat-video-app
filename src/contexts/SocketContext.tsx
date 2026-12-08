@@ -2,7 +2,7 @@ import { createContext, type ReactElement, type ReactNode, useEffect, useRef, us
 import { session, socket } from "../socket-client";
 import { useMultiplex, useRoom, useUser } from "../hooks";
 import { getSelectedRoom, isSelectedRoom } from "../clientApplication/services/roomService";
-import { addAllUsers, getSignedOutUser, getUsersInSelectedRoom, resetUsers, saveUser, setCurrentUserID } from "../clientApplication/services/userService";
+import { addAllUsers, getSignedOutUser, getUsersInSelectedRoom, isCurrentUser, resetUsers, saveUser, setCurrentUserID } from "../clientApplication/services/userService";
 import { addNamespaces, isSelectedNamespace, resetNamespaces } from "../clientApplication/services/namespaceService";
 import type { ActionState, Namespace, ChatUser } from "../types";
 import { ERROR_CODE_RATE_LIMITED, NAMESPACE_ID_HOME, NAMESPACE_ID_NONE, NAMESPACES, ROOM_ID_NONE, SERVER_ERROR, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../serverApplication/utils/constants";
@@ -228,10 +228,21 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
     }
 
     /**
+     * Stores fresh information about a user. When it is about the signed-in user, the UserContext gets it too, so the two never differ
+     * (the profile page builds on the UserContext).
+     */
+    function storeUser(user: ChatUser): void {
+        saveUser(user);
+        if (isCurrentUser(user.id)) {
+            setUserInformation(user);
+        }
+    }
+
+    /**
      * Updates users when a user connects to the application (e.g., to see updated online status).
      */
     function onUserConnected(user: ChatUser): void {
-        saveUser(user);
+        storeUser(user);
         if (!isSelectedRoom(ROOM_ID_NONE)) {
             setRoomParticipants(getUsersInSelectedRoom());
         }
@@ -241,7 +252,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
      * Updates users when a user disconnects from the application (e.g., to see updated online status).
      */
     function onUserDisconnected(user: ChatUser): void {
-        saveUser(user);
+        storeUser(user);
         if (!isSelectedRoom(ROOM_ID_NONE)) {
             setRoomParticipants(getUsersInSelectedRoom());
         }
@@ -251,15 +262,20 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
      * Update the stored information about the user. Update users in the user list to show new username or avatar (if changed).
      */
     function onUserUpdated(updatedUser: ChatUser): void {
-        saveUser(updatedUser);
+        storeUser(updatedUser);
         setRoomParticipants(getUsersInSelectedRoom());
     }
 
     /**
-     * Send updated user information to other clients.
+     * Send updated user information to other clients. Resolves with the server's answer. No answer within 5 seconds counts as a failure
+     * (e.g., the connection dropped), because without the timeout the promise would never settle.
      */
     async function updateUser(updatedUser: ChatUser): Promise<ActionState> {
-        return await socket.emitWithAck(USER_UPDATED, updatedUser);
+        try {
+            return await socket.timeout(5000).emitWithAck(USER_UPDATED, updatedUser);
+        } catch {
+            return { success: false, message: "The profile was not updated: the server did not respond." };
+        }
     }
 
     const isReconnecting: boolean = isReady && !isConnected;
