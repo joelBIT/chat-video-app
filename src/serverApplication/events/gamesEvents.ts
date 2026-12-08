@@ -120,8 +120,8 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
             // The room is needed to know who may be told. For an unknown ID this throws (safeOn logs it), so nothing is announced for it,
             // and a room of another namespace cannot be left from here.
             const room: Room = await getRoomByID(roomID);
-            if (room.namespaceId !== NAMESPACE_ID_GAMES) {
-                return;
+            if (room.namespaceId !== NAMESPACE_ID_GAMES || isCommonRoom(room.name)) {
+                return;                 // Everybody stays a member of the common rooms (the client does not offer leaving them either)
             }
 
             socket.leave(roomID);

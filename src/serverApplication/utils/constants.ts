@@ -52,6 +52,13 @@ export function isCommonRoom(roomName: string): boolean {
     return [ROOM_NAME_GENERAL, ROOM_NAME_SUPPORT, ROOM_NAME_ANNOUNCEMENTS, ROOM_NAME_LOBBY].includes(roomName);
 }
 
+/**
+ * Rooms that nobody can write to through the chat: they only show what is put there from outside the chat (a script or the database).
+ */
+export function isReadOnlyRoom(roomName: string): boolean {
+    return roomName === ROOM_NAME_ANNOUNCEMENTS;
+}
+
 export const HOME_URL = "/";
 export const PROFILE_URL = "/profile";
 export const ROOMS_URL = "/rooms";

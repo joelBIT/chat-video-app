@@ -1,7 +1,7 @@
 import { type ReactElement, useRef, useState } from "react";
 import { useRoom } from "../../hooks";
 import { Message } from "..";
-import { MAX_MESSAGE_LENGTH } from "../../serverApplication/utils/constants";
+import { isReadOnlyRoom, MAX_MESSAGE_LENGTH } from "../../serverApplication/utils/constants";
 import type { ActionState, Message as MessageType } from "../../types";
 
 import "./RoomChat.css";
@@ -21,7 +21,7 @@ export function RoomChat(): ReactElement {
      * the text is kept and the reason is shown.
      */
     async function sendChatMessage(event: React.KeyboardEvent): Promise<void> {
-        if (event.key !== "Enter" || message.length === 0 || !selectedRoom || sending.current) {
+        if (event.key !== "Enter" || message.length === 0 || !selectedRoom || isReadOnlyRoom(selectedRoom.name) || sending.current) {
             return;
         }
 
@@ -73,6 +73,10 @@ export function RoomChat(): ReactElement {
                 sendError.length > 0 ? <p className="error-message" role="alert"> {sendError} </p> : <></>
             }
 
+            {
+                isReadOnlyRoom(selectedRoom.name) ?
+                    <p className="read-only__text"> #{selectedRoom.name} is read-only. </p>
+                :
             <section id="chat-message">
                 <input 
                     id="text-input" 
@@ -86,6 +90,7 @@ export function RoomChat(): ReactElement {
                     autoComplete="off"
                 />
             </section>
+            }
         </section>
     )
 }
