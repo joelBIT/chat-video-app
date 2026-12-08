@@ -23,7 +23,7 @@ export default function ProfilePage(): ReactElement {
     const updating = useRef<boolean>(false);                                    // Synchronous guard against updating twice
 
     if (isResuming) {
-        return <main id="profilePage"><p role="status"> Restoring your session... </p></main>;        // After a page refresh: do not send the user to the sign-in page
+        return <main id="profilePage"><p role="status" className="restore-text"> Restoring your session... </p></main>;        // After a page refresh: do not send the user to the sign-in page
     }
 
     if (!isReady) {
