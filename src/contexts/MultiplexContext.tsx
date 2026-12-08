@@ -298,7 +298,9 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
         setCallError('');
         setIncomingCall(false);
         try {
-            await answerOffer(offer);
+            if (!(await answerOffer(offer))) {
+                return;                     // Abandoned meanwhile (logout, lost connection): the call state is already reset
+            }
         } catch (error) {
             console.log(error);             // answerOffer() has already released the media devices
             setCallError(

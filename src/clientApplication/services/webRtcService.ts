@@ -30,6 +30,9 @@ let listenerAbort: AbortController | null = null;       // Aborting it removes t
 const CONNECT_TIMEOUT_MS = 30_000;          // How long the media connection may take to come up once the offer and the answer have been exchanged
 const DISCONNECT_GRACE_MS = 10_000;         // How long a dropped media connection may take to recover (a network blip) before the call is given up
 
+let callAttempt: number = 0;                            // ID of the current call attempt. closeVideoCall() changes it, so older attempts know they are stale
+let answeringAttempt: number | null = null;             // ID of the latest attempt that answers a call, while it is being set up
+
 let connectTimer: ReturnType<typeof setTimeout> | undefined;
 let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
 let connectionFailedHandler: (() => void) | null = null;        // Set by MultiplexProvider, which owns the call state
@@ -105,8 +108,9 @@ async function flushPendingCandidates(): Promise<void> {
 /**
  * A user must approve that the application uses media devices. 
  * The 'video' parameter is true if it is a video call, otherwise false (audio only).
+ * Returns false if the call attempt was abandoned while the user was asked; the camera and microphone are then turned off again.
  */
-async function fetchUserMedia(video: boolean): Promise<void> {
+async function fetchUserMedia(video: boolean, attempt: number): Promise<boolean> {
     const videosEl: HTMLElement | null = document.querySelector('#videos');
     if (videosEl) {
         videosEl.style.display = "flex";
@@ -120,12 +124,18 @@ async function fetchUserMedia(video: boolean): Promise<void> {
         audio: true
     });                         // Rejects if the user did not approve
 
+    if (attempt !== callAttempt) {
+        stream.getTracks().forEach((track: MediaStreamTrack) => track.stop());      // Only this attempt's own stream
+        return false;
+    }
+
     if (localVideoEl) {
         localVideoEl.style.display = "flex";
         localVideoEl.srcObject = stream;
     }
 
     localStream = stream;
+    return true;
 }
 
 /**
@@ -220,11 +230,21 @@ export function addNewIceCandidate(iceCandidate: RTCIceCandidateInit): void {
 /**
  * Answer an incoming offer. Throws if the call could not be set up (for example when the user denies access to the
  * microphone/camera). Everything that was set up is released before the error is rethrown.
+ * Returns false, without throwing, if the attempt was abandoned (closeVideoCall) while it was being set up.
  */
-export async function answerOffer(offer: Offer): Promise<void> {
+export async function answerOffer(offer: Offer): Promise<boolean> {
+    closeVideoCall();                       // Releases anything left over and makes older attempts stale
+    const attempt: number = callAttempt;
+    answeringAttempt = attempt;
+
     try {
-        await fetchUserMedia(offer.video);                     // Block the application until the user approves
+        if (!(await fetchUserMedia(offer.video, attempt))) {        // Block the application until the user approves
+            return false;
+        }
         await createPeerConnection(offer.answererUserName, offer);
+        if (attempt !== callAttempt) {
+            return false;
+        }
 
         const connection: RTCPeerConnection | null = peerConnection;
         if (!connection) {
@@ -232,7 +252,13 @@ export async function answerOffer(offer: Offer): Promise<void> {
         }
 
         const answer: RTCSessionDescriptionInit = await connection.createAnswer({});
+        if (attempt !== callAttempt) {
+            return false;
+        }
         await connection.setLocalDescription(answer);           // This is CLIENT2, and CLIENT2 uses the answer as the localDesc
+        if (attempt !== callAttempt) {
+            return false;                           // Checked before the answer is sent
+        }
 
         offer.answer = answer;                    // Add the answer to the offer so the server knows which offer this is related to
 
@@ -240,10 +266,16 @@ export async function answerOffer(offer: Offer): Promise<void> {
         // The server replies with the already existing ICE candidates, or with null if the offer no longer exists
         // (cancelled, denied, or answered elsewhere). Give up if the server never answers.
         const offerIceCandidates: RTCIceCandidateInit[] | null = await multiplexSockets[NAMESPACE_ID_DM].timeout(10000).emitWithAck(NEW_ANSWER, offer);
+        if (attempt !== callAttempt) {
+            return false;
+        }
         if (!Array.isArray(offerIceCandidates)) {
             throw new Error(ERROR_CALL_UNAVAILABLE);
         }
         await addIceCandidates(offerIceCandidates);
+        if (attempt !== callAttempt) {
+            return false;
+        }
 
         const localVideoEl: HTMLVideoElement | null = document.querySelector('#local-video');
         if (localVideoEl) {
@@ -254,24 +286,44 @@ export async function answerOffer(offer: Offer): Promise<void> {
         if (remoteVideoEl) {
             remoteVideoEl.srcObject = remoteStream;
         }
+        return true;
     } catch (error) {
+        if (attempt !== callAttempt) {
+            return false;               // Already cleaned up; a newer attempt must not be closed
+        }
         closeVideoCall();               // Camera/mic off, peer connection closed, video elements hidden
         throw error;
+    } finally {
+        if (answeringAttempt === attempt) {
+            answeringAttempt = null;
+        }
     }
 }
 
 /**
  * Initiate a video or audio (video = false) call to a remote user. Throws if the call could not be started (for example when the
  * user denies access to the microphone/camera). Everything that was set up is released before the error is rethrown.
+ * Returns without doing anything more if the attempt was abandoned (cancel, ring timeout, logout, ...).
  */
 export async function call(fromUsername: string, toUsername: string, video: boolean): Promise<void> {
+    if (answeringAttempt === callAttempt) {
+        throw new CallRejectedError("You are answering a call.");       // Must not replace the answer that is being set up
+    }
+
+    closeVideoCall();                       // Releases anything left over and makes older attempts stale
+    const attempt: number = callAttempt;
     let offerSent: boolean = false;
 
     try {
-        await fetchUserMedia(video);
+        if (!(await fetchUserMedia(video, attempt))) {
+            return;
+        }
 
         // peerConnection is all set with our STUN servers sent over
         await createPeerConnection(fromUsername);
+        if (attempt !== callAttempt) {
+            return;
+        }
 
         const connection: RTCPeerConnection | null = peerConnection;
         if (!connection) {
@@ -279,6 +331,9 @@ export async function call(fromUsername: string, toUsername: string, video: bool
         }
 
         const offer: RTCSessionDescriptionInit = await connection.createOffer();
+        if (attempt !== callAttempt) {
+            return;                         // Checked before the offer is sent
+        }
 
         // The offer must reach the server before the first ICE candidate does, so it is emitted before setLocalDescription
         // (which starts candidate gathering) is awaited. The server's answer is awaited afterwards.
@@ -289,12 +344,21 @@ export async function call(fromUsername: string, toUsername: string, video: bool
         offerSent = true;
 
         await localDescription;
+        if (attempt !== callAttempt) {
+            return;                         // Whoever abandoned the attempt has also told the server
+        }
         const result: ActionState = await response;
+        if (attempt !== callAttempt) {
+            return;
+        }
         if (!result?.success) {
             offerSent = false;              // The server did not accept the offer, so there is nothing to withdraw
             throw new CallRejectedError(result?.message || "The call could not be started.");
         }
     } catch (error) {
+        if (attempt !== callAttempt) {
+            return;                     // No error for the user, and a newer attempt must not be closed
+        }
         closeVideoCall();               // Camera/mic off, peer connection closed, video elements hidden
         if (offerSent) {
             multiplexSockets[NAMESPACE_ID_DM].emit(NEW_OFFER_CANCELLED, toUsername);        // The server may have saved the offer: withdraw it
@@ -304,6 +368,7 @@ export async function call(fromUsername: string, toUsername: string, video: bool
 }
 
 export function closeVideoCall(): void {
+    callAttempt++;                                                                  // A call() or answerOffer() still in progress is now stale
     clearConnectionTimers();
     localStream?.getTracks().forEach((track: MediaStreamTrack) => track.stop());    // Camera/mic off even if the <video> element is gone
     didIOffer = false;                                                              // Otherwise a later answerer tags its candidates as the caller's
