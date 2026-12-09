@@ -6,7 +6,8 @@ import { isCorrectPassword } from "../services/userService";
 import { verifyToken } from "../utils/sessionToken";
 import { findUserById, findUserByUsername, isCurrentSession, startUserSession } from "../dao/userDAO";
 import type { ChatUser } from "../../types";
-import { ERROR_CODE_RATE_LIMITED, MAX_PASSWORD_LENGTH, MAX_USERNAME_LENGTH, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, SESSION_REPLACED } from "../utils/constants";
+import { DENY_CALL, END_CALL, ERROR_CODE_RATE_LIMITED, MAX_PASSWORD_LENGTH, MAX_USERNAME_LENGTH, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, NEW_ANSWER, NEW_OFFER, NEW_OFFER_CANCELLED,
+    SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER, SESSION_REPLACED } from "../utils/constants";
 import { passwordProblem, usernameProblem } from "../utils/validate";
 import { limitEvents } from "../utils/safeSocket";
 import { closeNamespaceSockets } from "../utils/sessionSockets.ts";
@@ -15,6 +16,17 @@ import { clientKey, isLoginBlocked, isRegisterBlocked, recordLoginAttempt, recor
 
 
 const DM_EVENTS_PER_SECOND = 100;           // The other namespaces use the default of limitEvents (30)
+
+// Only ICE candidates need the high rate. Every other DM event keeps the default per-event limit (30/s), and the call events that
+// broadcast a status change to all clients get a much lower one. webRtcEvents limits calls per minute on top of this.
+const DM_EVENT_LIMITS: Record<string, number> = {
+    [SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER]: DM_EVENTS_PER_SECOND,
+    [NEW_OFFER]: 2,
+    [NEW_ANSWER]: 2,
+    [NEW_OFFER_CANCELLED]: 2,
+    [DENY_CALL]: 2,
+    [END_CALL]: 2
+};
 
 /**
  * Every custom namespace requires the signed token that the server sent to the client after a successful login.
@@ -27,7 +39,11 @@ export function authenticateNamespaces(io: Server): void {
             // A call sends one event per ICE candidate, all within about a second. A machine with many network interfaces (VPN, Docker, IPv6)
             // can come close to the default limit, and a dropped candidate fails the call. The number of candidates stored per call is capped
             // in webRtcDAO, so the higher limit does not let a client fill the database.
-            limitEvents(socket, endpoint === NAMESPACE_DM_ENDPOINT ? DM_EVENTS_PER_SECOND : undefined);
+            if (endpoint === NAMESPACE_DM_ENDPOINT) {
+                limitEvents(socket, DM_EVENTS_PER_SECOND, DM_EVENT_LIMITS);
+            } else {
+                limitEvents(socket);
+            }
             const claims = verifyToken(socket.handshake.auth?.token);
             if (!claims) {
                 return next(new Error("Not authenticated."));

@@ -7,6 +7,7 @@ import type { ISocket } from "../interfaces";
 import { addAnswererIceCandidate, addOfferIceCandidate, initializeOffers, deleteOffersByOfferer, deleteOffersByParticipant, deleteUnansweredOffer, 
     findOfferByParticipant, getOfferByOffererUsername, saveAnswer, saveOffer } from "../dao/webRtcDAO";
 import { findUserByUsername, updateInCallStatus } from "../dao/userDAO";
+import { isCallBlocked, recordCallAttempt } from "../utils/rateLimit";
 
 /**
  * Initializes events related to WebRTC. WebRTC is only used in namespace 1 (DMs).
@@ -35,6 +36,12 @@ export async function initializeWebRtcEvents(io: Server): Promise<void> {
             if (typeof toUsername !== "string" || typeof video !== "boolean" || !description || toUsername === username) {
                 return reply(ackFunction, false, "Invalid call.");
             }
+
+            // No await between the check and the count. Done before any database work, so a flood of calls is cheap to refuse.
+            if (isCallBlocked(username, toUsername)) {
+                return reply(ackFunction, false, "Too many calls. Try again in a minute.");
+            }
+            recordCallAttempt(username, toUsername);
 
             try {
                 const callee: ChatUser = await findUserByUsername(toUsername);

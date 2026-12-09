@@ -106,6 +106,36 @@ export function recordPasswordSuccess(key: string): void {
 
 
 
+/**********
+* Calls   *
+**********/
+
+// A call rings the callee, and starting, cancelling and ending calls updates the user's status for every client. Calling and cancelling
+// over and over would therefore both harass the callee and flood everybody, so calls are limited three ways: per caller, per
+// caller + callee pair (the same person cannot be rung again and again) and per callee (several callers cannot gang up on one user).
+const callerLimiter = createRateLimiter(10, 60_000);
+const callPairLimiter = createRateLimiter(3, 60_000);
+const calleeLimiter = createRateLimiter(10, 60_000);
+
+function callPairKey(caller: string, callee: string): string {
+    return `${caller.toLowerCase()}|${callee.toLowerCase()}`;
+}
+
+export function isCallBlocked(caller: string, callee: string): boolean {
+    return callerLimiter.isLimited(caller.toLowerCase())
+        || callPairLimiter.isLimited(callPairKey(caller, callee))
+        || calleeLimiter.isLimited(callee.toLowerCase());
+}
+
+/** Counts a call attempt. Call it right after isCallBlocked, with no await in between, so parallel attempts cannot all slip in. */
+export function recordCallAttempt(caller: string, callee: string): void {
+    callerLimiter.hit(caller.toLowerCase());
+    callPairLimiter.hit(callPairKey(caller, callee));
+    calleeLimiter.hit(callee.toLowerCase());
+}
+
+
+
 /*********************
 * Room memberships   *
 *********************/

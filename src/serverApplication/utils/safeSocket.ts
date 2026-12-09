@@ -19,23 +19,40 @@ export function safeOn(socket: Socket, event: string, handler: (...args: any[]) 
 }
 
 /**
- * Drops events from a socket that sends more than maxPerSecond events per second.
+ * Drops events from a socket that sends too many per second.
+ *
+ * - maxPerSecond caps all events of the socket together.
+ * - perEventPerSecond sets a lower (or higher) cap for single events. An event that is not listed there is capped at
+ *   DEFAULT_EVENT_LIMIT, so a high maxPerSecond only helps the events that name a higher limit of their own (for example ICE candidates).
  */
-export function limitEvents(socket: Socket, maxPerSecond: number = 30): void {
+const DEFAULT_EVENT_LIMIT = 30;
+
+export function limitEvents(socket: Socket, maxPerSecond: number = DEFAULT_EVENT_LIMIT, perEventPerSecond: Record<string, number> = {}): void {
     let windowStart = Date.now();
     let count = 0;
+    const eventCounts = new Map<string, number>();
 
     socket.on("error", () => { });          // Without a listener, Socket.IO prints a warning for every rejected packet
 
-    socket.use((_packet, next) => {
+    socket.use((packet, next) => {
         const now = Date.now();
         if (now - windowStart >= 1000) {
             windowStart = now;
             count = 0;
+            eventCounts.clear();
         }
 
         if (++count > maxPerSecond) {
             return next(new Error("Rate limit exceeded."));
+        }
+
+        const event: unknown = packet[0];
+        if (typeof event === "string") {
+            const eventCount: number = (eventCounts.get(event) ?? 0) + 1;
+            eventCounts.set(event, eventCount);
+            if (eventCount > (perEventPerSecond[event] ?? DEFAULT_EVENT_LIMIT)) {
+                return next(new Error("Rate limit exceeded."));
+            }
         }
         next();
     });
