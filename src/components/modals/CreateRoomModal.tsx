@@ -65,7 +65,8 @@ export function CreateRoomModal({ close }: { close: () => void }): ReactElement 
                     name="private-room" 
                     role="switch" 
                     className="lock" 
-                    onChange={() => togglePrivate(!privateRoom)}
+                    checked={privateRoom}
+                    onChange={event => togglePrivate(event.target.checked)}
                     title='Private room?'
                 />
             </section>
