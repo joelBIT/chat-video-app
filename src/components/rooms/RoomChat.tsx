@@ -2,6 +2,7 @@ import { type ReactElement, useRef, useState } from "react";
 import { useRoom, useSelectedRoom, useSortedMessages, useUser } from "../../hooks";
 import { Message } from "..";
 import { isReadOnlyRoom, MAX_MESSAGE_LENGTH } from "../../serverApplication/utils/constants";
+import { isComposing } from "../../clientApplication/utils/keyboard";
 import type { ActionState } from "../../types";
 
 import "./RoomChat.css";
@@ -25,7 +26,7 @@ export function RoomChat(): ReactElement {
      * the text is kept and the reason is shown.
      */
     async function sendChatMessage(event: React.KeyboardEvent): Promise<void> {
-        if (event.key !== "Enter" || message.length === 0 || !selectedRoom || isReadOnly || sending.current) {
+        if (event.key !== "Enter" || isComposing(event) || message.length === 0 || !selectedRoom || isReadOnly || sending.current) {
             return;
         }
 
@@ -88,7 +89,7 @@ export function RoomChat(): ReactElement {
                             maxLength={MAX_MESSAGE_LENGTH}
                             readOnly={isSending}
                             onChange={e => { setMessage(e.target.value); setSendError(''); }} 
-                            onKeyUp={sendChatMessage} 
+                            onKeyDown={sendChatMessage} 
                             autoComplete="off"
                         />
                     </section>

@@ -2,6 +2,7 @@ import { type ReactElement, useRef, useState } from "react";
 import { useMultiplex, useRoom, useSelectedRoom, useSortedMessages } from "../../../hooks";
 import { Message, ConversationHeader } from "../..";
 import { MAX_MESSAGE_LENGTH } from "../../../serverApplication/utils/constants";
+import { isComposing } from "../../../clientApplication/utils/keyboard";
 import type { ActionState } from "../../../types";
 
 import "./ConversationChat.css";
@@ -25,7 +26,7 @@ export function ConversationChat(): ReactElement {
      * the text is kept and the reason is shown.
      */
     async function sendDm(event: React.KeyboardEvent): Promise<void> {
-        if (event.key !== "Enter" || message.length === 0 || !selectedRoom || sending.current) {
+        if (event.key !== "Enter" || isComposing(event) || message.length === 0 || !selectedRoom || sending.current) {
             return;
         }
 
@@ -86,7 +87,7 @@ export function ConversationChat(): ReactElement {
                     maxLength={MAX_MESSAGE_LENGTH}
                     readOnly={isSending}
                     onChange={e => { setMessage(e.target.value); setSendError(''); }} 
-                    onKeyUp={sendDm} 
+                    onKeyDown={sendDm} 
                     autoComplete="off"
                 />
             </section>
