@@ -444,7 +444,7 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
             return;
         }
 
-        addAnswer(answer);
+        void addAnswer(answer);             // Never rejects: if the answer cannot be applied, the connection-failed handler ends the call
         setRemoteUsername(answer.answererUserName)
         setActiveCall(true);
     }

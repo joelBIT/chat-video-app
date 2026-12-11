@@ -65,6 +65,15 @@ function failCall(connection: RTCPeerConnection): void {
 }
 
 /**
+ * Starts the clock for the media connection to come up. Started when the offer and the answer have been exchanged, not only when the
+ * browser reports "connecting": if setting the answer fails, or the browser never gets that far, the state would never change and the
+ * call would stay on "In a call" for ever. A timer that is already running is kept.
+ */
+function startConnectTimer(connection: RTCPeerConnection): void {
+    connectTimer ??= setTimeout(() => failCall(connection), CONNECT_TIMEOUT_MS);
+}
+
+/**
  * "failed" ends the call at once. "connecting" must not last longer than CONNECT_TIMEOUT_MS, and "disconnected" (which often recovers by
  * itself) not longer than DISCONNECT_GRACE_MS. "connected" cancels both timers.
  */
@@ -78,7 +87,7 @@ function onConnectionStateChange(connection: RTCPeerConnection): void {
             clearConnectionTimers();
             break;
         case "connecting":
-            connectTimer ??= setTimeout(() => failCall(connection), CONNECT_TIMEOUT_MS);
+            startConnectTimer(connection);
             break;
         case "disconnected":
             disconnectTimer ??= setTimeout(() => failCall(connection), DISCONNECT_GRACE_MS);
@@ -142,11 +151,26 @@ async function fetchUserMedia(video: boolean, attempt: number): Promise<boolean>
  * Is called by socket listeners when an 'answer-response' event is emitted.
  * At this point, the offer and answer have been exchanged and client 1 needs to set the remote.
  */
-export async function addAnswer(offer: Offer) {
-    if (offer && offer.answer && peerConnection) {
-        await peerConnection.setRemoteDescription(offer.answer);
-        await addIceCandidates(offer.answererIceCandidates);      // The callee's candidates collected before the answer
+export async function addAnswer(offer: Offer): Promise<void> {
+    const connection: RTCPeerConnection | null = peerConnection;
+    if (!offer?.answer || !connection) {
+        return;
+    }
+
+    const attempt: number = callAttempt;
+    startConnectTimer(connection);
+    try {
+        await connection.setRemoteDescription(offer.answer);
+        if (attempt !== callAttempt) {
+            return;                                                   // The call was closed meanwhile
+        }
+        await addIceCandidates(offer.answererIceCandidates);          // The callee's candidates collected before the answer
         await flushPendingCandidates();
+    } catch (error) {
+        // The answer could not be applied, so this call can never get media. Give it up now (the connection-failed handler ends the call in
+        // the UI and tells the server and the callee) instead of waiting for the timeout. Never throws: the socket handler does not await this.
+        console.log(error);
+        failCall(connection);
     }
 }
 
@@ -276,6 +300,8 @@ export async function answerOffer(offer: Offer): Promise<boolean> {
         if (attempt !== callAttempt) {
             return false;
         }
+
+        startConnectTimer(connection);          // Offer and answer are exchanged: the media connection must now come up in time
 
         const localVideoEl: HTMLVideoElement | null = document.querySelector('#local-video');
         if (localVideoEl) {
