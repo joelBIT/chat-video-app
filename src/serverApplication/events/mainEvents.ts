@@ -54,27 +54,71 @@ export async function initializeMainNamespaceEvents(io: Server): Promise<void> {
 
             // The client signed out (a lost connection or a closed tab has another reason): its session ends, so its token is dead and its
             // namespace sockets are closed. Does nothing for a session that was replaced already, because then it is not the current one.
-            if (reason === "client namespace disconnect" && socket.sessionId && await endUserSession(userID, socket.sessionId)) {
-                await closeNamespaceSockets(io, userID, null);
+            // A failure here is logged and must not stop the rest: the user still has to be marked offline.
+            if (reason === "client namespace disconnect" && socket.sessionId) {
+                try {
+                    if (await endUserSession(userID, socket.sessionId)) {
+                        await closeNamespaceSockets(io, userID, null);
+                    }
+                } catch (error) {
+                    console.log(error);
+                }
             }
 
-            // The user is only offline when no other socket of the user is left. A newer session may already have replaced this one.
-            if ((await io.in(userID).fetchSockets()).length > 0) {
-                return;
-            }
-
-            try {
-                const user: ChatUser = await findUserById(userID);
-                await updateOnlineStatus(user.username, false);
-                user.online = false;
-                io.emit(USER_DISCONNECTED, user);
-            } catch (error) {
-                console.log(error);
-            }
+            await markOffline(io, userID, username);
         });
 
         void sendInitialData(io, socket, userID, username);
     });
+}
+
+const OFFLINE_RETRY_DELAYS_MS = [500, 2000, 5000];         // Waits between the attempts to mark a user offline after a database error
+
+/**
+ * True when the user has a socket on the main namespace. A failure to find out counts as "no": a user wrongly marked offline is shown
+ * as online again by their next connection, while a user wrongly kept online stays online until the server restarts.
+ */
+async function hasOtherSockets(io: Server, userID: string): Promise<boolean> {
+    try {
+        return (await io.in(userID).fetchSockets()).length > 0;
+    } catch (error) {
+        console.log(error);
+        return false;
+    }
+}
+
+/**
+ * The user is only offline when no other socket of the user is left. A newer session may already have replaced this one.
+ * The database write is retried after a failure (a short outage must not leave the user online for ever), and each attempt first checks
+ * that the user has not connected again in the meantime. The other clients are told only after the write succeeded.
+ */
+async function markOffline(io: Server, userID: string, username: string): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+        if (await hasOtherSockets(io, userID)) {
+            return;
+        }
+
+        try {
+            await updateOnlineStatus(username, false);
+            break;
+        } catch (error) {
+            console.log(error);
+            if (attempt >= OFFLINE_RETRY_DELAYS_MS.length) {
+                console.log(`Could not mark ${username} as offline.`);
+                return;
+            }
+
+            await new Promise<void>((resolve) => setTimeout(resolve, OFFLINE_RETRY_DELAYS_MS[attempt]));
+        }
+    }
+
+    try {
+        const user: ChatUser = await findUserById(userID);
+        user.online = false;
+        io.emit(USER_DISCONNECTED, user);
+    } catch (error) {
+        console.log(error);
+    }
 }
 
 /**
