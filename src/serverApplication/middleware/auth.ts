@@ -11,6 +11,7 @@ import { DENY_CALL, END_CALL, ERROR_CODE_RATE_LIMITED, MAX_PASSWORD_LENGTH, MAX_
 import { passwordProblem, usernameProblem } from "../utils/validate";
 import { limitEvents } from "../utils/safeSocket";
 import { closeNamespaceSockets } from "../utils/sessionSockets.ts";
+import { socketAddress } from "../utils/clientAddress";
 import { clientKey, isLoginBlocked, isRegisterBlocked, recordLoginAttempt, recordLoginSuccess, recordRegisterAttempt } from "../utils/rateLimit";
 
 
@@ -95,7 +96,7 @@ export function login(io: Server): void {
             return next(new Error("Invalid credentials."));
         }
 
-        const ip: string = clientKey(socket.handshake.address);
+        const ip: string = clientKey(socketAddress(socket));
         const limitKey: string = username.toLowerCase();
         if (isLoginBlocked(ip, limitKey)) {
             const error: Error & { data?: unknown } = new Error("Too many sign-in attempts. Try again in a few minutes.");

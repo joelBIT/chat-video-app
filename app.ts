@@ -14,6 +14,7 @@ import {initializeWebRtcEvents} from "./src/serverApplication/events/webRtcEvent
 import userRouter from "./src/serverApplication/routes/userRoutes.ts";
 import { AppError } from "./src/serverApplication/errors/AppError.ts";
 import { PROFILE_URL, ROOMS_URL } from "./src/serverApplication/utils/constants.ts";
+import { trustedProxyHops } from "./src/serverApplication/utils/clientAddress.ts";
 import type { ActionState } from './src/types.ts';
 
 dotenv.config({ path: './config.env' });
@@ -23,6 +24,15 @@ if (!process.env.SESSION_SECRET) {
 }
 
 const app = express();
+
+// req.ip (used by the rate limits) is the address of the other end of the connection. Behind reverse proxies that is the proxy, so every
+// client would share one address and one rate limit budget. With TRUST_PROXY_HOPS set to the number of proxies, Express takes the address
+// from X-Forwarded-For instead. Not set by default: with no proxy in front, that header is written by the client and would let it pick its own address.
+const proxyHops: number = trustedProxyHops();
+if (proxyHops > 0) {
+    app.set("trust proxy", proxyHops);
+}
+
 app.use(express.static(import.meta.dirname + "/dist/"));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true}));

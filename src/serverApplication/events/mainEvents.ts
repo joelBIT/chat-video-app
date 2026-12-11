@@ -9,6 +9,8 @@ import { issueToken } from "../utils/sessionToken";
 import { recordSnapshot } from "../utils/snapshots";
 import { safeOn } from "../utils/safeSocket";
 import { closeNamespaceSockets } from "../utils/sessionSockets.ts";
+import { socketAddress } from "../utils/clientAddress";
+import { clientKey } from "../utils/rateLimit";
 
 /**
  * Initializes events for the main namespace ('/') only. The connected client receives data via the "namespaces" event. This data consists of
@@ -19,7 +21,9 @@ export async function initializeMainNamespaceEvents(io: Server): Promise<void> {
     await setAllUsersAsOffline();
 
     io.on("connection", (socket: ISocket) => {
-        console.log(`connected ${socket.id}`);
+        // LOG_CLIENT_IPS=true shows the address that the rate limits use, to check that clients are told apart (see TRUST_PROXY_HOPS). Off by
+        // default: addresses are personal data and need not be kept in the logs.
+        console.log(process.env.LOG_CLIENT_IPS === "true" ? `connected ${socket.id} from ${clientKey(socketAddress(socket))}` : `connected ${socket.id}`);
         const userID: string | undefined = socket.userID;
         const username: string | undefined = socket.username;
         if (!userID || !username) {
