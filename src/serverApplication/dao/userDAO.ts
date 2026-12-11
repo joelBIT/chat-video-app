@@ -16,9 +16,13 @@ export async function createUser(credentials: Credentials): Promise<ChatUser> {
     return mapDatabaseUser(newUser);
 }
 
+/**
+ * Lookups by username use the same collation as the unique index (username_ci): they ignore case, like registration does, and MongoDB can
+ * use the index instead of scanning the collection. The username of the user that is returned is the one that was registered.
+ */
 export async function findUserByUsername(username: string): Promise<ChatUser> {
     assertString(username, "username");
-    const user = await User.findOne({username});
+    const user = await User.findOne({username}).collation(USERNAME_COLLATION);
     if (!user) {
         throw new Error(`Could not find user with username ${username}`);
     }
@@ -63,17 +67,17 @@ export async function getAllUsers(): Promise<ChatUser[]> {
  */
 export async function updateOnlineStatus(username: string, online: boolean): Promise<void> {
     if (online) {
-        await User.updateOne({ username }, { online: true });
-        await User.updateOne({ username, lastActive: null }, { lastActive: Date.now() });       // null also matches a missing field
+        await User.updateOne({ username }, { online: true }, { collation: USERNAME_COLLATION });
+        await User.updateOne({ username, lastActive: null }, { lastActive: Date.now() }, { collation: USERNAME_COLLATION });       // null also matches a missing field
     } else {
-        await User.updateOne({ username }, { online: false, lastActive: Date.now() });
+        await User.updateOne({ username }, { online: false, lastActive: Date.now() }, { collation: USERNAME_COLLATION });
     }
 }
 
 
 export async function getHashedPasswordForUsername(username: string): Promise<string> {
     assertString(username, "username");
-    return (await User.findOne({username}))?.password ?? "";
+    return (await User.findOne({username}).collation(USERNAME_COLLATION))?.password ?? "";
 }
 
 /**

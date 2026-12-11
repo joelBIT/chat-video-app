@@ -21,7 +21,7 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
     function handleSubmit(event: SubmitEvent<HTMLFormElement>): void {
         event.preventDefault();             // Do not let the browser post the form and reload the page
 
-        if (username.length < 1 || password.length < 1 || passwordRepeat.length < 1) {
+        if (username.trim().length < 1 || password.length < 1 || passwordRepeat.length < 1) {
             return;
         }
 
@@ -39,7 +39,7 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
             const response = await fetch(REGISTER_ENDPOINT, {
                 method: 'post',
                 headers: {'Content-Type':'application/json'},
-                body: JSON.stringify({ username, password, passwordRepeat })
+                body: JSON.stringify({ username: username.trim(), password, passwordRepeat })
             });
 
             // response.json() throws if the server answered with something other than JSON (e.g., an HTML page from a redirect).
@@ -78,6 +78,9 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
                 value={username}
                 onChange={event => setUsername(event.target.value)} 
                 autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
             />
 
             <input 
@@ -103,7 +106,7 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
             <button 
                 className="app-button" 
                 type="submit"
-                disabled={isSubmitting || username.length < 1 || password.length < 1 || passwordRepeat.length < 1}
+                disabled={isSubmitting || username.trim().length < 1 || password.length < 1 || passwordRepeat.length < 1}
             > 
                 Register
             </button>

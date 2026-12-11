@@ -82,28 +82,36 @@ export function login(io: Server): void {
             return resumeSession(io, socket, socket.handshake.auth.token, next);
         }
 
-        const { username, password } = socket.handshake.auth ?? {};
-        if (typeof username !== "string" || typeof password !== "string" || !username || !password
-            || username.length > MAX_USERNAME_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+        const { username: rawUsername, password } = socket.handshake.auth ?? {};
+        if (typeof rawUsername !== "string" || typeof password !== "string" || !rawUsername || !password
+            || rawUsername.length > MAX_USERNAME_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+            return next(new Error("Invalid credentials."));
+        }
+
+        // Mobile keyboards often add a space after a suggested word. Usernames never contain spaces, so they are removed. The password is
+        // never trimmed. The rate limit key ignores case, because "Bob" and "bob" are the same account (lookups ignore case).
+        const username: string = rawUsername.trim();
+        if (!username) {
             return next(new Error("Invalid credentials."));
         }
 
         const ip: string = clientKey(socket.handshake.address);
-        if (isLoginBlocked(ip, username)) {
+        const limitKey: string = username.toLowerCase();
+        if (isLoginBlocked(ip, limitKey)) {
             const error: Error & { data?: unknown } = new Error("Too many sign-in attempts. Try again in a few minutes.");
             error.data = { code: ERROR_CODE_RATE_LIMITED };       // Not a refusal of the credentials: a signed-in client must wait and try again, not sign out
             return next(error);
         }
 
         // Counted before the password is checked, so parallel attempts cannot all slip in before the first failure is recorded.
-        recordLoginAttempt(ip, username);
+        recordLoginAttempt(ip, limitKey);
 
         const isValidCredentials: boolean = await isCorrectPassword(username, password);
         if (!isValidCredentials) {
             return next(new Error("Invalid credentials."));
         }
 
-        recordLoginSuccess(ip, username);       // A correct password gives the budget back
+        recordLoginSuccess(ip, limitKey);       // A correct password gives the budget back
 
         try {
             await startSession(io, socket, await findUserByUsername(username));

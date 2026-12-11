@@ -14,11 +14,12 @@ export function LoginForm({close}: {close: () => void}): ReactElement {
     function signIn(event: SubmitEvent<HTMLFormElement>): void {
         event.preventDefault();             // Do not let the browser post the form and reload the page
 
-        if (username.length < 1 || password.length < 1) {
+        const trimmedUsername: string = username.trim();            // A keyboard suggestion can leave a space behind
+        if (trimmedUsername.length < 1 || password.length < 1) {
             return;
         }
 
-        connect(username, password);
+        connect(trimmedUsername, password);
     }
 
     return (
@@ -32,6 +33,9 @@ export function LoginForm({close}: {close: () => void}): ReactElement {
                 value={username}
                 onChange={event => setUsername(event.target.value)} 
                 autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
             />
 
             <input 
@@ -47,7 +51,7 @@ export function LoginForm({close}: {close: () => void}): ReactElement {
             <button 
                 className="app-button" 
                 type="submit"
-                disabled={username.length < 1 || password.length < 1}
+                disabled={username.trim().length < 1 || password.length < 1}
             > 
                 Sign in
             </button>

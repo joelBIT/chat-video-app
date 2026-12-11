@@ -44,7 +44,10 @@ export async function initializeWebRtcEvents(io: Server): Promise<void> {
             recordCallAttempt(username, toUsername);
 
             try {
-                const callee: ChatUser = await findUserByUsername(toUsername);
+                const callee: ChatUser = await findUserByUsername(toUsername);        // Ignores case, so this is the registered spelling
+                if (callee.username === username) {
+                    return reply(ackFunction, false, "Invalid call.");              // "Bob" and "bob" are the same user
+                }
                 if (!callee.online) {
                     return reply(ackFunction, false, `${callee.username} is offline.`);
                 }
