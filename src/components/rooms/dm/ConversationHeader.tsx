@@ -1,24 +1,7 @@
 import { type ReactElement } from "react";
-import { useMultiplex, useRoom, useUser } from "../../../hooks";
-import { getUserByUsername } from "../../../clientApplication/services/userService";
-import type { ChatUser } from "../../../types";
+import { useMultiplex, useSelectedRoom, useUser, useUserByUsername } from "../../../hooks";
 
 import "./ConversationHeader.css";
-
-/**
- * Looks up the other user of a conversation. Returns undefined instead of throwing if the user is unknown.
- */
-function findRemoteUser(username: string | undefined): ChatUser | undefined {
-    if (!username) {
-        return undefined;
-    }
-
-    try {
-        return getUserByUsername(username);
-    } catch {
-        return undefined;
-    }
-}
 
 /**
  * Header in DM rooms that is used for Web RTC calls (audio, video) and showing user status (in a call, offline).
@@ -26,14 +9,14 @@ function findRemoteUser(username: string | undefined): ChatUser | undefined {
  */
 export function ConversationHeader(): ReactElement | null {
     const { user } = useUser();
-    const { selectedRoom } = useRoom();
+    const selectedRoom = useSelectedRoom();
     const { activeCall, isCalling, isAnswering, remoteUsername, initiateCall, callError } = useMultiplex();
 
     // During a call (or while ringing) the other user is the one of the call, whichever conversation is selected. Otherwise it is the
     // partner of the selected conversation. Derived on every render, so it follows the selection. (remoteUsername is also set while a
-    // call is only incoming, so it is not used for that.)
+    // call is only incoming, so it is not used for that.) The user is read from the store, so a status change (online, in a call) shows at once.
     const inCall: boolean = activeCall || isCalling || isAnswering;
-    const remoteUser = findRemoteUser(inCall ? remoteUsername : selectedRoom?.name);
+    const remoteUser = useUserByUsername(inCall ? remoteUsername : selectedRoom?.name);
     if (!remoteUser) {
         return null;
     }

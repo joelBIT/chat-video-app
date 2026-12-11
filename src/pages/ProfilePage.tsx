@@ -1,7 +1,7 @@
 import { type ReactElement, useRef, useState } from "react";
 import { Navigate } from "react-router";
-import { useMultiplex, useRoom, useSocket, useUser } from "../hooks";
-import { findUserByID, getUsersInSelectedRoom, saveUser } from "../clientApplication/services/userService";
+import { useMultiplex, useSocket, useUser } from "../hooks";
+import { saveUser } from "../clientApplication/stores/chatStore";
 import { NamespaceMenu } from "../components";
 import type { ActionState, ChatUser } from "../types";
 import { HOME_URL, ROOMS_URL } from "../serverApplication/utils/constants";
@@ -12,9 +12,8 @@ import "./ProfilePage.css";
  * Page for viewing and updating profile information.
  */
 export default function ProfilePage(): ReactElement {
-    const { user, setUserInformation } = useUser();
+    const { user } = useUser();
     const { isReady, isResuming, updateUser } = useSocket();
-    const { setRoomParticipants } = useRoom();
     const { activeCall, isCalling, isAnswering } = useMultiplex();
     const [pickedAvatar, setSelectedAvatar] = useState<string | null>(null);      // null until the user picks one
     const selectedAvatar: string = pickedAvatar ?? user.avatar;                 // The user may arrive after mounting (session resume)
@@ -48,14 +47,12 @@ export default function ProfilePage(): ReactElement {
         setIsUpdating(true);
         setUpdatedResponse({ message: '', success: false });
         try {
-            // Only the avatar is changed. The rest comes from the store, which receives the server's updates (online, inCall, lastActive),
-            // and not from the UserContext, whose copy can be older.
-            const updatedUser: ChatUser = { ...(findUserByID(user.id) ?? user), avatar: selectedAvatar };
+            // Only the avatar is changed. The rest comes from the signed-in user, which is the store's own copy and receives the server's
+            // updates (online, inCall, lastActive).
+            const updatedUser: ChatUser = { ...user, avatar: selectedAvatar };
             const response: ActionState = await updateUser(updatedUser);
             if (response.success) {
-                setUserInformation(updatedUser);
-                saveUser(updatedUser);
-                setRoomParticipants(getUsersInSelectedRoom());
+                saveUser(updatedUser);          // Everything that shows the user (profile, member lists, messages) follows by itself
             }
             setUpdatedResponse(response);
         } finally {

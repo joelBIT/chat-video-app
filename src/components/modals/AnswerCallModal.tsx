@@ -2,9 +2,8 @@ import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { useNavigate } from "react-router";
 import { useMultiplex, useRoom } from '../../hooks';
 import { NAMESPACE_ID_DM, ROOMS_URL } from '../../serverApplication/utils/constants';
-import { getSelectedNamespaceRooms } from '../../clientApplication/services/roomService';
-import { getUserByUsername } from '../../clientApplication/services/userService';
-import type { Room } from '../../types';
+import { chatStore, selectSelectedRooms } from '../../clientApplication/stores/chatStore';
+import type { ChatUser, Room } from '../../types';
 
 import "./AnswerCallModal.css";
 
@@ -43,11 +42,14 @@ export function AnswerCallModal({ answerCall, denyCall }: { answerCall: () => vo
         changeNamespace(NAMESPACE_ID_DM);
 
         try {
-            const conversation: Room | undefined = getSelectedNamespaceRooms().find((room: Room) => room.name === remoteUsername);
+            // The store is read now, after the namespace changed: a value from the render that started this function would be the old one
+            const state = chatStore.getState();
+            const conversation: Room | undefined = selectSelectedRooms(state).find((room: Room) => room.name === remoteUsername);
+            const caller: ChatUser | undefined = Object.values(state.users).find((user: ChatUser) => user.username === remoteUsername);
             if (conversation) {
                 changeRoom(conversation);
-            } else {
-                await createPrivateRoom(getUserByUsername(remoteUsername));     // Resolves with the outcome, never hangs
+            } else if (caller) {
+                await createPrivateRoom(caller);        // Resolves with the outcome, never hangs
             }
         } catch (error) {
             console.log(error);

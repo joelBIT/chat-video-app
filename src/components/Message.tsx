@@ -1,7 +1,7 @@
-import { type ReactElement } from "react";
+import { memo, type ReactElement } from "react";
 import Textarea from 'rc-textarea';
-import { findUserByID } from "../clientApplication/services/userService";
-import type { ChatUser, Message } from "../types";
+import { useUserById } from "../hooks";
+import type { ChatUser, Message as MessageData } from "../types";
 
 import "./Message.css";
 
@@ -12,8 +12,8 @@ const UNKNOWN_USERNAME = "Unknown user";
  * A chat room message. The sender is looked up while rendering, so a changed avatar shows at once, and a sender that is not known
  * (yet) is shown as "Unknown user" instead of throwing: an exception while rendering would replace the whole page.
  */
-export function Message({message}: {message: Message}): ReactElement {
-    const sender: ChatUser | undefined = findUserByID(message.from);
+export const Message = memo(function Message({message}: {message: MessageData}): ReactElement {
+    const sender: ChatUser | undefined = useUserById(message.from);
     const avatar: string = sender?.avatar ?? DEFAULT_AVATAR;
     const username: string = sender?.username ?? UNKNOWN_USERNAME;
 
@@ -36,4 +36,4 @@ export function Message({message}: {message: Message}): ReactElement {
             </section>
         </section>
     )
-}
+});

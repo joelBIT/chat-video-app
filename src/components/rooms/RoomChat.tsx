@@ -1,8 +1,8 @@
 import { type ReactElement, useRef, useState } from "react";
-import { useRoom, useUser } from "../../hooks";
+import { useRoom, useSelectedRoom, useSortedMessages, useUser } from "../../hooks";
 import { Message } from "..";
 import { isReadOnlyRoom, MAX_MESSAGE_LENGTH } from "../../serverApplication/utils/constants";
-import type { ActionState, Message as MessageType } from "../../types";
+import type { ActionState } from "../../types";
 
 import "./RoomChat.css";
 
@@ -14,7 +14,9 @@ export function RoomChat(): ReactElement {
     const [sendError, setSendError] = useState<string>('');
     const [isSending, setIsSending] = useState<boolean>(false);                 // Drives the read-only input
     const sending = useRef<boolean>(false);                                     // Synchronous guard against sending twice
-    const { selectedRoom, sendMessage } = useRoom();
+    const { sendMessage } = useRoom();
+    const selectedRoom = useSelectedRoom();
+    const sortedMessages = useSortedMessages(selectedRoom?.history);
     const { user } = useUser();
     const isReadOnly: boolean = !!selectedRoom && isReadOnlyRoom(selectedRoom.name) && !user.admin;
 
@@ -65,9 +67,7 @@ export function RoomChat(): ReactElement {
         <section id="roomChat">
             <section id="message-area" className="scrollable">
                 {
-                    selectedRoom.history
-                        .sort((message1: MessageType, message2: MessageType) => message2.date - message1.date)
-                        .map((message: MessageType, index: number) => <Message key={index} message={message}/>)
+                    sortedMessages.map(({ key, message }) => <Message key={key} message={message}/>)
                 }
             </section>
 

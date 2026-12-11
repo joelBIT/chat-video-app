@@ -1,7 +1,6 @@
 import { type ReactElement } from "react";
 import { useNavigate, useLocation } from "react-router";
-import { useMultiplex, useRoom, useSocket } from "../hooks";
-import { getNamespaces, isSelectedNamespace } from "../clientApplication/services/namespaceService";
+import { useMultiplex, useNamespaces, useRoom, useSelectedNamespaceId, useSocket } from "../hooks";
 import type { Namespace } from "../types";
 import { HOME_URL, PROFILE_URL, ROOMS_URL } from "../serverApplication/utils/constants";
 
@@ -15,6 +14,8 @@ export function NamespaceMenu(): ReactElement {
     const location = useLocation();
     const { logout } = useSocket();
     const { changeNamespace } = useRoom();
+    const namespaces: Namespace[] = useNamespaces();
+    const selectedNamespaceId: number = useSelectedNamespaceId();
     const { activeCall, isCalling, isAnswering } = useMultiplex();
     const isLocked: boolean = activeCall || isCalling || isAnswering;          // The user stays in the conversation of the call
 
@@ -23,7 +24,7 @@ export function NamespaceMenu(): ReactElement {
      * (hiding this menu in the rooms page is only styling, and the profile page shows it too): the menu only leads back to the call.
      */
     async function changeActiveNamespace(namespace: Namespace): Promise<void> {
-        if (!isLocked && !isSelectedNamespace(namespace.id)) {
+        if (!isLocked && selectedNamespaceId !== namespace.id) {
             changeNamespace(namespace.id);
         }
         
@@ -41,10 +42,10 @@ export function NamespaceMenu(): ReactElement {
         <section id="namespaceMenu">
             <section className="namespace-buttons">
                 {
-                    getNamespaces().map(namespace => 
+                    namespaces.map(namespace => 
                         <section 
                             key={namespace.id} 
-                            className={isSelectedNamespace(namespace.id) && location.pathname === ROOMS_URL ? "active-namespace" : "namespace"} 
+                            className={selectedNamespaceId === namespace.id && location.pathname === ROOMS_URL ? "active-namespace" : "namespace"} 
                             onClick={() => changeActiveNamespace(namespace)}
                         >
                             <img 

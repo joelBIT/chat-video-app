@@ -1,6 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { useRoom, useUser } from "../../hooks";
-import { hasUnreadMessages, isMember, isSelectedRoom } from "../../clientApplication/services/roomService";
+import { useCurrentUser, useIsSelectedRoom, useRoom, useUnreadCount } from "../../hooks";
 import type { Room } from "../../types";
 import { isCommonRoom, NAMESPACE_ID_GAMES, ROOM_NAME_LOBBY } from "../../serverApplication/utils/constants";
 import { RoomPasswordModal } from "../modals/RoomPasswordModal";
@@ -14,15 +13,15 @@ import "./RoomCard.css";
 export function GamesRoomCard({room}: {room: Room}): ReactElement {
     const [showPasswordModal, setShowPasswordModal] = useState<boolean>(false);
     const { changeRoom, leaveRoom } = useRoom();
-    const { user } = useUser();
+    const user = useCurrentUser();
+    const isSelected: boolean = useIsSelectedRoom(room.id);
+    const unreadMessages: number = useUnreadCount(room);
 
     function removeRoom(event: React.MouseEvent<HTMLHeadingElement>): void {
         event.stopPropagation();
         event.preventDefault();
         leaveRoom(room);
     }
-
-    const unreadMessages = hasUnreadMessages(room, user.id);
 
     /**
      * If user is not a member of the room and the room is private, the correct password must be given to enter the room.
@@ -41,7 +40,7 @@ export function GamesRoomCard({room}: {room: Room}): ReactElement {
      * Return true if this room is a custom game room that the client is a member of.
      */
     function isRoomMember(): boolean {
-        return !isCommonRoom(room.name) && room.namespaceId === NAMESPACE_ID_GAMES && isMember(user.id, room.id);
+        return !isCommonRoom(room.name) && room.namespaceId === NAMESPACE_ID_GAMES && room.members.includes(user.id);
     }
 
     return (
@@ -54,7 +53,7 @@ export function GamesRoomCard({room}: {room: Room}): ReactElement {
                             :
                             <img src={room.private ? "/locked.svg" : "/unlocked.svg"} className="room-icon" />
                     }
-                    <h2 className={isSelectedRoom(room.id) ? "active-room" : "room-name"}>
+                    <h2 className={isSelected ? "active-room" : "room-name"}>
                         {room.name}
                     </h2>
 

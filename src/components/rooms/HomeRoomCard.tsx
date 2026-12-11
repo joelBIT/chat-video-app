@@ -1,6 +1,5 @@
 import { type ReactElement } from "react";
-import { useRoom, useUser } from "../../hooks";
-import { hasUnreadMessages, isSelectedRoom } from "../../clientApplication/services/roomService";
+import { useIsSelectedRoom, useRoom, useUnreadCount } from "../../hooks";
 import type { Room } from "../../types";
 import { ROOM_NAME_ANNOUNCEMENTS } from "../../serverApplication/utils/constants";
 
@@ -10,10 +9,9 @@ import "./RoomCard.css";
  * This is the room card for the common rooms in namespace Home (id 0).
  */
 export function HomeRoomCard({room}: {room: Room}): ReactElement {
-    const { user } = useUser();
     const { changeRoom } = useRoom();
-
-    const unreadMessages = hasUnreadMessages(room, user.id);
+    const isSelected: boolean = useIsSelectedRoom(room.id);
+    const unreadMessages: number = useUnreadCount(room);
 
     return (
         <section className="namespace-room" onClick={() => changeRoom(room)}>
@@ -25,7 +23,7 @@ export function HomeRoomCard({room}: {room: Room}): ReactElement {
                         <img src={"/grid.svg"} className="room-icon" />
                 }
 
-                <h2 className={isSelectedRoom(room.id) ? "active-room" : "room-name"}>
+                <h2 className={isSelected ? "active-room" : "room-name"}>
                     {room.name}
                 </h2>
 

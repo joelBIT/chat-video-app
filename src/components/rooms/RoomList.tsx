@@ -1,7 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { useRoom, useUser } from "../../hooks";
-import { isSelectedNamespace } from "../../clientApplication/services/namespaceService";
-import { getSelectedNamespaceRooms, memberGameRooms, nonMemberGameRooms } from "../../clientApplication/services/roomService";
+import { useGameRooms, useRoomError, useSelectedNamespaceId, useSelectedNamespaceRooms } from "../../hooks";
 import { HomeRoomCard, CreateRoomModal, GamesRoomCard } from "..";
 import type { Room } from "../../types";
 import { NAMESPACE_ID_GAMES } from "../../serverApplication/utils/constants";
@@ -13,26 +11,28 @@ import "./RoomList.css";
  */
 export function RoomList(): ReactElement {
     const [openModal, setOpenModal] = useState<boolean>(false);
-    const { user } = useUser();
-    const { roomError } = useRoom();
+    const isGamesNamespace: boolean = useSelectedNamespaceId() === NAMESPACE_ID_GAMES;
+    const roomError: string = useRoomError();
+    const { memberRooms, otherRooms } = useGameRooms();
+    const selectedNamespaceRooms: Room[] = useSelectedNamespaceRooms();
 
     /**
      * Create a new room within the Games namespace (id 2). If selected namespace is not 2, do nothing.
      */
     function createRoom(): void {
-        if (isSelectedNamespace(NAMESPACE_ID_GAMES)) {
+        if (isGamesNamespace) {
             setOpenModal(true);
         }
     }
 
-    if (isSelectedNamespace(NAMESPACE_ID_GAMES)) {
+    if (isGamesNamespace) {
         return (
             <section id="roomList">
                 <h1 className="rooms-title">Rooms</h1>
                 { roomError ? <p className="error-message" role="alert"> {roomError} </p> : <></> }
                 <ul className="rooms-list scrollable">
                     {
-                        memberGameRooms(user.id).map((room: Room) => <GamesRoomCard key={room.id} room={room} />)
+                        memberRooms.map((room: Room) => <GamesRoomCard key={room.id} room={room} />)
                     }
                 </ul>
 
@@ -52,7 +52,7 @@ export function RoomList(): ReactElement {
                 
                 <ul className="rooms-list scrollable">
                     {
-                        nonMemberGameRooms(user.id).map((room: Room) => <GamesRoomCard key={room.id} room={room} />)
+                        otherRooms.map((room: Room) => <GamesRoomCard key={room.id} room={room} />)
                     }
                 </ul>
             </section>
@@ -64,7 +64,7 @@ export function RoomList(): ReactElement {
             <h1 className="rooms-title">Rooms</h1>
                 <ul className="rooms-list scrollable">
                     {
-                        getSelectedNamespaceRooms().map((room: Room) => <HomeRoomCard key={room.id} room={room} />)
+                        selectedNamespaceRooms.map((room: Room) => <HomeRoomCard key={room.id} room={room} />)
                     }
                 </ul>
         </section>

@@ -1,5 +1,5 @@
 import { type ReactElement } from "react";
-import { useRoom } from "../../hooks";
+import { useRoomParticipants } from "../../hooks";
 import { UserCard } from "..";
 import type { ChatUser } from "../../types";
 
@@ -9,7 +9,7 @@ import "./UserList.css";
  * Lists all users in currently selected room.
  */
 export function UserList(): ReactElement {
-    const { roomParticipants } = useRoom();
+    const roomParticipants: ChatUser[] = useRoomParticipants();
 
     if (!roomParticipants || roomParticipants?.length < 1) {
         return (

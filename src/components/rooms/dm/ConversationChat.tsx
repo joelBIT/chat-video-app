@@ -1,8 +1,8 @@
 import { type ReactElement, useRef, useState } from "react";
-import { useMultiplex, useRoom } from "../../../hooks";
+import { useMultiplex, useRoom, useSelectedRoom, useSortedMessages } from "../../../hooks";
 import { Message, ConversationHeader } from "../..";
 import { MAX_MESSAGE_LENGTH } from "../../../serverApplication/utils/constants";
-import type { ActionState, Message as MessageType } from "../../../types";
+import type { ActionState } from "../../../types";
 
 import "./ConversationChat.css";
 
@@ -15,7 +15,9 @@ export function ConversationChat(): ReactElement {
     const [sendError, setSendError] = useState<string>('');
     const [isSending, setIsSending] = useState<boolean>(false);                 // Drives the read-only input
     const sending = useRef<boolean>(false);                                     // Synchronous guard against sending twice
-    const { selectedRoom, sendMessage } = useRoom();
+    const { sendMessage } = useRoom();
+    const selectedRoom = useSelectedRoom();
+    const sortedMessages = useSortedMessages(selectedRoom?.history);
     const { activeCall, isCalling, isAnswering } = useMultiplex();
 
     /**
@@ -67,9 +69,7 @@ export function ConversationChat(): ReactElement {
 
             <section id="message-area" className="scrollable">
                 {
-                    selectedRoom.history
-                        .sort((message1: MessageType, message2: MessageType) => message2.date - message1.date)
-                        .map((message: MessageType, index: number) => <Message key={index} message={message}/>)
+                    sortedMessages.map(({ key, message }) => <Message key={key} message={message}/>)
                 }
             </section>
 
