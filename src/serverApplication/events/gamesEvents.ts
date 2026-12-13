@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { addUserToRoom, isCorrectPassword, isMember, removeUserFromRoom, roomForUser } from "../services/roomService";
 import type { ActionState, Room } from "../../types";
 import type { ISocket } from "../interfaces";
-import { CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, isCommonRoom, LEAVE_ROOM, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_ID_GAMES, UPDATE_CUSTOM_GAME_ROOM, UPDATE_ROOMS, USER_JOINED, USER_LEFT } from "../utils/constants";
+import { CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, isCommonRoom, LEAVE_ROOM, MAX_ROOM_PASSWORD_LENGTH, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_ID_GAMES, UPDATE_CUSTOM_GAME_ROOM, UPDATE_ROOMS, USER_JOINED, USER_LEFT } from "../utils/constants";
 import { deleteRoom, getRoomByID, saveRoom } from "../dao/roomDAO";
 import { getMessagesByRoomId, saveMessage } from "../dao/messageDAO";
 import { buildMessage, getClientId } from "../utils/messages";
@@ -29,6 +29,10 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
             }
             if (room.private && password.length === 0) {
                 return sendAck(ackCallback, false, "A private room must have a password.");
+            }
+
+            if (password.length > MAX_ROOM_PASSWORD_LENGTH) {
+                return sendAck(ackCallback, false, `The password can be at most ${MAX_ROOM_PASSWORD_LENGTH} characters.`);
             }
 
             if (isRoomCreationBlocked(userID)) {
@@ -111,7 +115,7 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
                     }
 
                     recordPasswordAttempt(userID);          // Before the slow check
-                    if (typeof password !== "string" || !(await isCorrectPassword(room.name, password))) {
+                    if (typeof password !== "string" || password.length > MAX_ROOM_PASSWORD_LENGTH || !(await isCorrectPassword(room.name, password))) {
                         return reply({ success: false, message: `Wrong password for room ${room.name}` });
                     }
                     recordPasswordSuccess(userID);

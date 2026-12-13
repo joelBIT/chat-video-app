@@ -1,4 +1,5 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { MAX_ROOM_PASSWORD_LENGTH } from '../../serverApplication/utils/constants';
 import { useRoom } from '../../hooks';
 
 import "./CreateRoomModal.css";
@@ -83,7 +84,7 @@ export function CreateRoomModal({ close }: { close: () => void }): ReactElement 
 
                 <input 
                     placeholder="Password" 
-                    maxLength={20} 
+                    maxLength={MAX_ROOM_PASSWORD_LENGTH} 
                     minLength={1}
                     type="password"
                     value={password}
