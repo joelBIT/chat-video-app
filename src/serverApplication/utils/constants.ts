@@ -39,10 +39,6 @@ export const NAMESPACE_HOME_ENDPOINT = "/home";
 
 // These are the common rooms that all users are members of. Other client-created rooms have long random strings as IDs.
 export const ROOM_ID_NONE = "-1";           // ID "-1" means no room is selected.
-export const ROOM_ID_GENERAL = "0";
-export const ROOM_ID_SUPPORT = "1";
-export const ROOM_ID_ANNOUNCEMENTS = "2";
-export const ROOM_ID_LOBBY = "3";
 
 export const ROOM_NAME_GENERAL = "General";
 export const ROOM_NAME_SUPPORT = "Support";

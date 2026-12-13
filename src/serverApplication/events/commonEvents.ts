@@ -3,7 +3,7 @@ import { getRoomsInNamespace } from "../dao/roomDAO";
 import type { Room } from "../../types";
 import type { ISocket } from "../interfaces";
 import { isCommonRoom, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, NAMESPACE_ID_DM, 
-    NAMESPACE_ID_GAMES, NAMESPACE_ID_HOME, MISSED_MESSAGES, USER_JOINED } from "../utils/constants";
+    NAMESPACE_ID_GAMES, NAMESPACE_ID_HOME, MISSED_MESSAGES } from "../utils/constants";
 import { getMessagesSince } from "../dao/messageDAO";
 import { missedSince } from "../utils/snapshots";
 import { createDatabaseCollections } from "../utils/database";
@@ -20,6 +20,10 @@ const CUSTOM_NAMESPACES: { endpoint: string, id: number }[] = [
  *
  * The rooms and their members are read from the database every time a socket connects. A copy taken at startup would miss the rooms
  * created, and the members added, since then.
+ *
+ * Connecting does not announce anything to the other clients (USER_JOINED): the user is already a member of these rooms, and every client
+ * gets the member lists with its data when it connects. An announcement per connection would be sent to every member of every room, so
+ * N users connecting (a server restart, say) would cost N x N messages. New members are announced when they register (announceNewUser).
  */
 export async function initializeCommonEvents(io: Server): Promise<void> {
     await createDatabaseCollections();          // Seeds namespaces and common rooms; a failure stops the startup
@@ -45,7 +49,6 @@ export async function initializeCommonEvents(io: Server): Promise<void> {
                     if (isCommonRoom(room.name) || room.members.includes(userID)) {
                         socket.join(room.id);
                         joined.push(room.id);
-                        io.of(endpoint).to(room.id).emit(USER_JOINED, room.id, userID, room.namespaceId);
                     }
                 });
 

@@ -1,6 +1,6 @@
 import express from 'express';
 import mongoose from 'mongoose';
-import { addUserToCommonRooms } from '../services/userService';
+import { addUserToCommonRooms, announceNewUser } from '../services/userService';
 import { AppError } from '../errors/AppError';
 import { createUser, usernameExists } from '../dao/userDAO';
 import { clientKey, recordRegistration } from '../utils/rateLimit';
@@ -23,6 +23,7 @@ export async function registerUser(req: express.Request, res: express.Response, 
         const newUser = await createUser({ username, password });
         await addUserToCommonRooms(newUser.id);
         recordRegistration(clientKey(req.ip));
+        await announceNewUser(req.app.get("io"), newUser.id);        // Never fails: the registration is done either way
 
         res.status(201).json({
             success: true,
