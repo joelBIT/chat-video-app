@@ -1,8 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /**
- * After the main socket logs in, the server hands the client a short-lived signed token. 
- * Each namespace socket must present it, and the server takes the user ID from the token.
+ * After a successful sign in, the server hands the browser a short-lived signed token in an httpOnly cookie (see sessionCookie.ts), so
+ * scripts on the page cannot read it. The browser sends it with every connection of the main socket and of the namespace sockets, and the
+ * server takes the user ID from it.
  *
  * The token is tied to a session: every sign in starts a new session ID, which is stored with the user. A token only works while its
  * session is the user's current one (see isCurrentSession), so a replaced or ended session cannot be used any more.
@@ -13,7 +14,9 @@ export interface TokenClaims {
     sessionId: string;
 }
 
-const TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+export const SESSION_TTL_MS = 24 * 60 * 60 * 1000;           // The cookie lives as long as the token
+
+export const MIN_SESSION_SECRET_LENGTH = 32;
 
 // Read lazily: app.ts calls dotenv.config() after the imports have been evaluated.
 function getSecret(): string {
@@ -21,7 +24,18 @@ function getSecret(): string {
     if (!secret) {
         throw new Error("SESSION_SECRET is not set");
     }
+    if (secret.length < MIN_SESSION_SECRET_LENGTH) {
+        throw new Error(`SESSION_SECRET must be at least ${MIN_SESSION_SECRET_LENGTH} characters. Generate one with: openssl rand -hex 32`);
+    }
     return secret;
+}
+
+/**
+ * Throws if SESSION_SECRET is missing or too short. Called once at start-up, so a weak secret stops the server instead of signing tokens
+ * that can be guessed.
+ */
+export function assertSessionSecret(): void {
+    getSecret();
 }
 
 function sign(data: string): string {
@@ -29,7 +43,7 @@ function sign(data: string): string {
 }
 
 export function issueToken(userID: string, sessionId: string): string {
-    const payload = Buffer.from(JSON.stringify({ uid: userID, sid: sessionId, exp: Date.now() + TOKEN_TTL_MS })).toString("base64url");
+    const payload = Buffer.from(JSON.stringify({ uid: userID, sid: sessionId, exp: Date.now() + SESSION_TTL_MS })).toString("base64url");
     return `${payload}.${sign(payload)}`;
 }
 

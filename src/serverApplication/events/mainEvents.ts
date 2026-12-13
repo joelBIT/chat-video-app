@@ -5,10 +5,9 @@ import { ALLOWED_AVATARS, NAMESPACES, SERVER_ERROR, SESSION_REPLACED, USER_CONNE
 import type { ChatUser, Namespace } from "../../types";
 import { endUserSession, findUserById, getAllUsers, isCurrentSession, updateAvatar, updateOnlineStatus} from "../dao/userDAO";
 import { setAllUsersAsOffline } from "../utils/database";
-import { issueToken } from "../utils/sessionToken";
 import { recordSnapshot } from "../utils/snapshots";
 import { safeOn } from "../utils/safeSocket";
-import { closeNamespaceSockets } from "../utils/sessionSockets.ts";
+import { closeUserConnections } from "../utils/sessionSockets.ts";
 import { socketAddress } from "../utils/clientAddress";
 import { clientKey } from "../utils/rateLimit";
 
@@ -62,7 +61,7 @@ export async function initializeMainNamespaceEvents(io: Server): Promise<void> {
             if (reason === "client namespace disconnect" && socket.sessionId) {
                 try {
                     if (await endUserSession(userID, socket.sessionId)) {
-                        await closeNamespaceSockets(io, userID, null);
+                        await closeUserConnections(io, userID);         // Another tab that shares the session cookie must not keep a dead session
                     }
                 } catch (error) {
                     console.log(error);
@@ -151,7 +150,7 @@ async function sendInitialData(io: Server, socket: ISocket, userID: string, user
             return;
         }
 
-        socket.emit(NAMESPACES, namespaces, user, users, issueToken(user.id, socket.sessionId));      // Send back data to the connected client
+        socket.emit(NAMESPACES, namespaces, user, users);      // Send back data to the connected client
         io.except(socket.id).emit(USER_CONNECTED, user);                            // Inform other clients that the user is online
     } catch (error) {
         console.log(error);

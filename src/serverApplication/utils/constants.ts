@@ -69,10 +69,11 @@ export const ALLOWED_AVATARS = ["mario.png", "wario.png", "mushroom.png"];
 // Relative on purpose: the page and the API are served by the same Express server, so the request always goes to the
 // origin (host and port) the page was loaded from, in development and in production, and no CORS configuration is needed.
 export const REGISTER_ENDPOINT = "/register";
+export const SESSION_ENDPOINT = '/session';         // POST signs in (and sets the session cookie), DELETE signs out (and clears it)
 
 // Validation values
 export const MIN_PASSWORD_LENGTH = 6;
 export const MAX_PASSWORD_LENGTH = 256;         // Login rejects longer passwords, so registration must too
 export const MAX_MESSAGE_LENGTH = 2000;         // The server rejects longer messages; the chat input stops at this length
-export const ERROR_CODE_RATE_LIMITED = "RATE_LIMITED";         // Carried in the data of the sign-in error, so the client can tell "wait" from "refused"
+export const ERROR_CODE_SESSION_INVALID = "SESSION_INVALID";     // Carried in the data of a refused connection: the session cookie is missing, expired or replaced, so the client must drop it
 export const MAX_USERNAME_LENGTH = 64;         // Far above the real limit (10): this only bounds what is hashed and stored as a rate limit key

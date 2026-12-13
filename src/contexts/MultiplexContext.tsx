@@ -1,6 +1,6 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { io, Socket } from "socket.io-client";
-import { multiplexSockets, session } from "../socket-client";
+import { multiplexSockets } from "../socket-client";
 import { addUserToRoom, removeUserFromRoom, saveConversationMessage, saveMessage, saveMissedMessages, saveRoom, upsertRoom } from "../clientApplication/stores/chatStore";
 import { addAnswer, addNewIceCandidate, answerOffer, call, closeVideoCall, ERROR_CALL_UNAVAILABLE, hasActiveCall, setConnectionFailedHandler } from "../clientApplication/services/webRtcService";
 import type { Message, Namespace, Offer } from "../types";
@@ -50,7 +50,7 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     const dmDroppedRef = useRef<boolean>(false);        // The DM socket dropped unexpectedly and the server may still hold this user's call
 
     /**
-     * The other party hung up (or lost the connection).
+     * Cleans up the call on this client, whoever ended it.
      */
     const onCallEnded = useCallback((): void => {
         closeVideoCall();
@@ -155,6 +155,15 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
         setIsCalling(false);
     }, []);
 
+    /**
+     * The other party hung up (or lost the connection): the call ends here too, and a notice says so, otherwise the call would just vanish.
+     * The server sends the name of the user who ended the call.
+     */
+    const onRemoteCallEnded = useCallback((username?: unknown): void => {
+        onCallEnded();
+        setCallError(typeof username === "string" && username ? `${username} ended the call.` : "The call ended.");
+    }, [onCallEnded]);
+
     // The notice disappears by itself, so it is never stale when the user returns to the conversation later.
     useEffect(() => {
         if (!callError) {
@@ -195,8 +204,8 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
      * Create a connected socket (for multiplexing) for the supplied namespace.
      */
     const createMultiplexSocket = useCallback((namespace: Namespace): Socket => {
-        // The auth callback runs on every (re)connect, so it always sends the latest token.
-        const socket = io(namespace.endpoint, { auth: (cb) => cb({ token: session.token }) });
+        // No credentials are passed: the namespace socket shares the connection of the main socket, and the browser sends the session cookie with it.
+        const socket = io(namespace.endpoint);
         socket.connect();
         socket.on(CHAT_MESSAGE, (message: Message) => saveMessage(message, namespace.id));          // A closure per socket
         socket.on(PRIVATE_MESSAGE, (message: Message) => saveConversationMessage(message));
@@ -212,13 +221,13 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
             socket.on(DENY_CALL, onDeniedCall);
             socket.on(ANSWER_RESPONSE, onAnswerResponse);
             socket.on(RECEIVED_ICE_CANDIDATE_FROM_SERVER, addNewIceCandidate);
-            socket.on(END_CALL, onCallEnded);
+            socket.on(END_CALL, onRemoteCallEnded);
             socket.on("disconnect", onDmDisconnect);
             socket.on("connect", onDmConnect);
         }
 
         return socket;
-    }, [onNewOfferAwaiting, onNewOfferCancelled, onDeniedCall, onAnswerResponse, onCallEnded, onDmDisconnect, onDmConnect]);
+    }, [onNewOfferAwaiting, onNewOfferCancelled, onDeniedCall, onAnswerResponse, onRemoteCallEnded, onDmDisconnect, onDmConnect]);
 
     /**
      * A multiplex socket is created for each namespace.

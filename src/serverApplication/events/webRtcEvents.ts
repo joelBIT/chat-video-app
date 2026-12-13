@@ -241,7 +241,7 @@ async function endCall(io: Server, username: string, alwaysReset: boolean): Prom
 
         try {
             const peer: ChatUser = await findUserByUsername(peerUsername);
-            io.of(NAMESPACE_DM_ENDPOINT).to(peer.id).emit(END_CALL);
+            io.of(NAMESPACE_DM_ENDPOINT).to(peer.id).emit(END_CALL, username);     // The name lets the other client say who ended the call
         } catch (error) {
             console.log(error);
         }

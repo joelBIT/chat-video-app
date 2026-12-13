@@ -12,16 +12,16 @@ import {initializeCommonEvents} from "./src/serverApplication/events/commonEvent
 import {initializeMainNamespaceEvents} from "./src/serverApplication/events/mainEvents.ts";
 import {initializeWebRtcEvents} from "./src/serverApplication/events/webRtcEvents.ts";
 import userRouter from "./src/serverApplication/routes/userRoutes.ts";
+import sessionRouter from "./src/serverApplication/routes/sessionRoutes.ts";
+import { assertSessionSecret } from "./src/serverApplication/utils/sessionToken.ts";
 import { AppError } from "./src/serverApplication/errors/AppError.ts";
-import { PROFILE_URL, ROOMS_URL } from "./src/serverApplication/utils/constants.ts";
+import { PROFILE_URL, REGISTER_ENDPOINT, ROOMS_URL, SESSION_ENDPOINT } from "./src/serverApplication/utils/constants.ts";
 import { trustedProxyHops } from "./src/serverApplication/utils/clientAddress.ts";
 import type { ActionState } from './src/types.ts';
 
 dotenv.config({ path: './config.env' });
 mongoose.set('sanitizeFilter', true);       // Any {"$ne": ...} that reaches a filter is treated as a value, not an operator
-if (!process.env.SESSION_SECRET) {
-    throw new Error("SESSION_SECRET must be set");     // Fail fast instead of at the first login
-}
+assertSessionSecret();          // Fail fast instead of at the first login: the secret must be set and long enough to be unguessable
 
 const app = express();
 
@@ -37,7 +37,8 @@ app.use(express.static(import.meta.dirname + "/dist/"));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true}));
 
-app.use('/register', userRouter);
+app.use(REGISTER_ENDPOINT, userRouter);
+app.use(SESSION_ENDPOINT, sessionRouter);
 
 // The client-side routes get the application itself, so a refresh or a bookmark stays on that page.
 app.get([PROFILE_URL, ROOMS_URL], (_req, res) => {
@@ -89,9 +90,27 @@ const expressServer = createServer({
 
 const ORIGIN: string = process.env.NODE_ENV === 'production' ? process.env.URL as string : "https://localhost";
 
+/**
+ * True when a connection request has no Origin header (same-site requests often have none) or comes from this application's own origin.
+ */
+function isAllowedOrigin(origin: string | undefined): boolean {
+    if (!origin) {
+        return true;
+    }
+
+    try {
+        return new URL(origin).origin === new URL(ORIGIN).origin;
+    } catch {
+        return false;
+    }
+}
+
 // Create our socket.io server... it will listen to our express port
 const io = new Server(expressServer, {
     maxHttpBufferSize: 1e5,     // maximum message size 100 KB
+    // A browser sends the Origin header when a page of another site opens a connection. The session cookie is SameSite=Strict, which already keeps
+    // it from such a request; this refuses the connection as well. Requests without an Origin (a page of this site polling) pass.
+    allowRequest: (req, callback) => callback(null, isAllowedOrigin(req.headers.origin)),
     cors: {
         origin: [
             ORIGIN
@@ -100,6 +119,7 @@ const io = new Server(expressServer, {
     }
 });
 
+app.set("io", io);              // The sign in and sign out requests close the connections of the session that ends
 login(io);
 authenticateNamespaces(io);
 

@@ -3,7 +3,7 @@ import { session, socket } from "../socket-client";
 import { useMultiplex } from "../hooks";
 import { loadInitialData, resetChat, saveUser } from "../clientApplication/stores/chatStore";
 import type { ActionState, Namespace, ChatUser } from "../types";
-import { ERROR_CODE_RATE_LIMITED, NAMESPACES, SERVER_ERROR, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../serverApplication/utils/constants";
+import { ERROR_CODE_SESSION_INVALID, NAMESPACES, SERVER_ERROR, SESSION_ENDPOINT, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../serverApplication/utils/constants";
 
 export interface SocketContextProvider {
     isConnected: boolean;
@@ -12,15 +12,16 @@ export interface SocketContextProvider {
     isResuming: boolean;            // A stored session is being resumed after a page load; not ready yet, but also not signed out
     isReconnecting: boolean;        // Signed in, but the connection dropped and Socket.IO is trying to get it back
     logout: () => void;
-    connect: (username: string, password: string) => void;
+    connect: (username: string, password: string) => Promise<void>;
     updateUser: (updatedUser: ChatUser) => Promise<ActionState>;
 }
 
 /**
- * Signs in with the session token, read on every (re)connect: the token is replaced at each sign in.
+ * Asks the server to end the session and remove the session cookie, which only the server can do (scripts cannot touch an httpOnly cookie).
+ * Not needed when the cookie belongs to a session that someone else replaced, or when the server already refused it.
  */
-function tokenAuth(callback: (auth: object) => void): void {
-    callback({ token: session.token });
+function removeSessionCookie(): void {
+    fetch(SESSION_ENDPOINT, { method: "DELETE" }).catch((error: unknown) => console.log(error));
 }
 
 export const SocketContext = createContext<SocketContextProvider | undefined>(undefined);
@@ -28,18 +29,20 @@ export const SocketContext = createContext<SocketContextProvider | undefined>(un
 /**
  * This provider handles the interaction with the socket (the main application socket, not the multiplex sockets).
  * The main socket is about connecting/disconnecting to/from the socket server, and related connection issues.
- * After a successful connection the server sends the namespaces to this client (onNamespaces function).
+ * Signing in is a request to the server that checks the password and sets the session cookie (an httpOnly cookie: no script can read it).
+ * Only then is the socket connected, and the browser sends the cookie with the connection. After a successful connection the server sends
+ * the namespaces to this client (onNamespaces function).
  *
  * A dropped connection (network blip, server restart) does not sign the user out: the pages stay as they are and a banner tells that
- * the client is reconnecting. Socket.IO retries by itself and the main socket signs in again with the session token. The user
+ * the client is reconnecting. Socket.IO retries by itself and the main socket reconnects with the session cookie. The user
  * only ends up on the sign-in page when the connection cannot come back (the server closed it, or refused the new sign-in).
  */
 export function SocketProvider({ children }: { children: ReactNode }): ReactElement {
     const [isConnected, setIsConnected] = useState<boolean>(false);
     const [isReady, setIsReady] = useState<boolean>(false);
-    const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);       // Pending sign-in retry after a rate limit
-    const [isResuming, setIsResuming] = useState<boolean>(() => session.token !== "");        // A token from before a page refresh
-    const isResumingRef = useRef<boolean>(session.token !== "");
+    const [isResuming, setIsResuming] = useState<boolean>(() => session.active);        // This tab was signed in before a page refresh
+    const isResumingRef = useRef<boolean>(session.active);
+    const connecting = useRef<boolean>(false);          // Synchronous guard against signing in twice
     const isReadyRef = useRef<boolean>(false);          // The socket handlers below are registered once, so they cannot read the isReady state
     const [errorMessage, setErrorMessage] = useState<string>('');
     const { connectMultiplexSockets, disconnectMultiplexSockets } = useMultiplex();         // Both keep their identity
@@ -56,14 +59,12 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
     }, [updateResuming]);
 
     /**
-     * Remove user and disconnect socket when logging out. Disconnects all multiplex sockets before closing the connection.
-     * The chat state is reset, so no room is selected and the user must select one when signing in again, and the signed-in user is
-     * the signed-out placeholder again.
+     * Ends the session in this tab only: the connections are closed and the chat state is reset, so no room is selected and the user must
+     * select one when signing in again, and the signed-in user is the signed-out placeholder again. The session cookie is left alone: this is
+     * for when the server ended or replaced the session (the cookie may already belong to a newer sign in, for example in another tab).
      */
-    const logout = useCallback((): void => {
-        clearTimeout(retryTimer.current);
-        retryTimer.current = undefined;
-        session.token = "";
+    const clearLocalSession = useCallback((): void => {
+        session.active = false;
         updateReady(false);
 
         disconnectMultiplexSockets();
@@ -73,13 +74,46 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
     }, [updateReady, disconnectMultiplexSockets]);
 
     /**
-     * Add username and password to the socket before connecting (usernames on the server should be unique).
+     * The user signs out: the session ends here and on the server, and the session cookie is removed.
      */
-    const connect = useCallback((username: string, password: string): void => {
-        socket.auth = { username, password };
+    const logout = useCallback((): void => {
+        clearLocalSession();                // The connection closes first, so the server sees an ordinary sign out
+        removeSessionCookie();
+    }, [clearLocalSession]);
 
-        socket.connect();
+    /**
+     * Signs in: the server checks the password and answers with the session cookie, and then the socket connects with it. The password is
+     * sent once, in the request body, and never over the socket.
+     */
+    const connect = useCallback(async (username: string, password: string): Promise<void> => {
+        if (connecting.current) {
+            return;
+        }
+
+        connecting.current = true;
         setErrorMessage('');
+        try {
+            const response: Response = await fetch(SESSION_ENDPOINT, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username, password })
+            });
+
+            // response.json() throws if the server answered with something other than JSON (e.g., an HTML page from a redirect).
+            const data: { success?: unknown, message?: unknown } | null = await response.json().catch(() => null);
+            if (!response.ok || data?.success !== true) {
+                setErrorMessage(typeof data?.message === "string" ? data.message : "Could not sign in. Please try again.");
+                return;
+            }
+
+            session.active = true;
+            socket.connect();
+        } catch (error) {
+            console.log(error);
+            setErrorMessage("Could not reach the server. Check your connection and try again.");
+        } finally {
+            connecting.current = false;
+        }
     }, []);
 
     /**
@@ -108,7 +142,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
             setIsConnected(false);
 
             if (reason === "io server disconnect" && isReadyRef.current) {
-                logout();
+                clearLocalSession();
                 setErrorMessage("The server closed your connection. Please sign in again.");
             }
         }
@@ -122,9 +156,8 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
          * so the user stays where they were (messages that arrived during the drop are part of the fresh history). The selection is
          * cleared by itself if the room no longer exists, for example a conversation that never got a message.
          */
-        function onNamespaces(namespaces: Namespace[], user: ChatUser, members: ChatUser[], token: string): void {
-            session.token = token;                  // Must be set before the multiplex sockets connect
-            socket.auth = tokenAuth;                // Reconnects must not resend the password: that would replace a newer session on another device
+        function onNamespaces(namespaces: Namespace[], user: ChatUser, members: ChatUser[]): void {
+            session.active = true;
 
             loadInitialData(namespaces, user, members);         // One update: users, signed-in user, namespaces and the selection together
             connectMultiplexSockets(namespaces);
@@ -134,42 +167,21 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         }
 
         /**
-         * The server limits sign-ins per address, and after a server restart all clients behind one address reconnect together. Socket.IO does not
-         * retry an error from the server's middleware, so retry here, at a random moment so the clients do not all come back together. The banner
-         * stays, and the user stays signed in. Each retry that succeeds gives its attempt back on the server, so the queue shrinks.
-         */
-        function retryAfterRateLimit(): void {
-            if (retryTimer.current !== undefined) {
-                return;
-            }
-
-            retryTimer.current = setTimeout(() => {
-                retryTimer.current = undefined;
-                if (isReadyRef.current && !socket.connected) {          // Not if the user signed out, or the socket came back, meanwhile
-                    socket.connect();
-                }
-            }, 3000 + Math.random() * 12000);
-        }
-
-        /**
-         * Store error message on connection error. If the server refused the connection (socket.active is false: Socket.IO does not retry
-         * by itself then, for example when the stored credentials no longer work or too many sign-ins were tried), a signed-in user would stay on
-         * a page that never reconnects, so the session ends.
+         * Store error message on connection error. The server refuses a connection whose session cookie is missing, expired or replaced
+         * (ERROR_CODE_SESSION_INVALID): that session is over, so the stale cookie is removed too. If the server refused the connection for
+         * another reason (socket.active is false: Socket.IO does not retry by itself then), a signed-in user would stay on a page that never
+         * reconnects, so the session ends here, and the cookie stays: it may still be good.
          */
         function onConnectError(error: Error & { data?: { code?: string } }): void {
-            if (!socket.active && isResumingRef.current) {
-                logout();                           // The stored session is no longer valid (expired, or the user is gone): back to the sign-in page
+            if (error.data?.code === ERROR_CODE_SESSION_INVALID) {
+                clearLocalSession();
+                removeSessionCookie();
                 setErrorMessage(error.message);
                 return;
             }
 
-            if (!socket.active && isReadyRef.current) {
-                if (error.data?.code === ERROR_CODE_RATE_LIMITED) {
-                    retryAfterRateLimit();          // Not a refusal of this user: many clients behind one address reconnect at the same time
-                    return;
-                }
-
-                logout();
+            if (!socket.active && (isResumingRef.current || isReadyRef.current)) {
+                clearLocalSession();
             }
 
             setErrorMessage(error.message);
@@ -179,7 +191,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
          * The server could not load the data of this user after the sign in. Clean up like a logout and show why.
          */
         function onServerError(message: string): void {
-            logout();
+            clearLocalSession();
             setErrorMessage(message);
         }
 
@@ -187,7 +199,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
          * The same account signed in somewhere else. Clean up like a logout and tell the user why they are back at the login page.
          */
         function onSessionReplaced(): void {
-            logout();
+            clearLocalSession();                // Not logout(): the session cookie belongs to the newer sign in now
             setErrorMessage("You were signed out because this account signed in somewhere else.");
         }
 
@@ -218,9 +230,8 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         socket.on(SESSION_REPLACED, onSessionReplaced);
         socket.io.on("reconnect", onReconnect);     // Manager event
 
-        if (session.token && !socket.connected) {
-            socket.auth = tokenAuth;
-            socket.connect();
+        if (session.active && !socket.connected) {
+            socket.connect();               // The browser sends the session cookie; the server refuses it if it is no longer valid
         }
 
         return () => {
@@ -235,7 +246,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
             socket.off(SESSION_REPLACED, onSessionReplaced);
             socket.io.off("reconnect", onReconnect);
         };
-    }, [logout, connectMultiplexSockets, updateReady]);
+    }, [clearLocalSession, connectMultiplexSockets, updateReady]);
 
     const isReconnecting: boolean = isReady && !isConnected;
 

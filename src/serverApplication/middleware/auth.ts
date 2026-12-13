@@ -2,17 +2,16 @@ import { Server } from "socket.io";
 import express from 'express';
 import type { ISocket } from "../interfaces";
 import { AppError } from "../errors/AppError";
-import { isCorrectPassword } from "../services/userService";
-import { verifyToken } from "../utils/sessionToken";
-import { findUserById, findUserByUsername, isCurrentSession, startUserSession } from "../dao/userDAO";
+import { verifyToken, type TokenClaims } from "../utils/sessionToken";
+import { readSessionCookie } from "../utils/sessionCookie";
+import { findUserById, isCurrentSession } from "../dao/userDAO";
 import type { ChatUser } from "../../types";
-import { DENY_CALL, END_CALL, ERROR_CODE_RATE_LIMITED, MAX_PASSWORD_LENGTH, MAX_USERNAME_LENGTH, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, NEW_ANSWER, NEW_OFFER, NEW_OFFER_CANCELLED,
+import { DENY_CALL, END_CALL, ERROR_CODE_SESSION_INVALID, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, NEW_ANSWER, NEW_OFFER, NEW_OFFER_CANCELLED,
     SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER, SESSION_REPLACED } from "../utils/constants";
 import { passwordProblem, usernameProblem } from "../utils/validate";
 import { limitEvents } from "../utils/safeSocket";
-import { closeNamespaceSockets } from "../utils/sessionSockets.ts";
-import { socketAddress } from "../utils/clientAddress";
-import { clientKey, isLoginBlocked, isRegisterBlocked, recordLoginAttempt, recordLoginSuccess, recordRegisterAttempt } from "../utils/rateLimit";
+import { closeNamespaceSockets, connectionId } from "../utils/sessionSockets.ts";
+import { clientKey, isRegisterBlocked, recordRegisterAttempt } from "../utils/rateLimit";
 
 
 
@@ -30,9 +29,41 @@ const DM_EVENT_LIMITS: Record<string, number> = {
 };
 
 /**
- * Every custom namespace requires the signed token that the server sent to the client after a successful login.
- * The user ID comes from the token, never from anything the client claims (e.g. the query string). The token must also belong to the
- * current session of the user: a session that was replaced or ended cannot open new connections.
+ * The signed session token that the browser sends in the session cookie of this connection, checked against the current session of the
+ * user. Namespace sockets share the connection of the main socket, so they carry the same cookie. The user ID comes from the token, never
+ * from anything the client claims (e.g. the query string). A session that was replaced or ended cannot open new connections.
+ * Resolves with the claims and the user, or with an error that tells the client to drop its session (the cookie is removed by the sign out request).
+ */
+async function authenticate(socket: ISocket): Promise<{ claims: TokenClaims, user: ChatUser } | Error> {
+    const token: string | undefined = readSessionCookie(socket.handshake.headers.cookie);
+    if (!token) {
+        return sessionError("You are not signed in.");
+    }
+
+    const claims: TokenClaims | null = verifyToken(token);
+    if (!claims) {
+        return sessionError("Your session has expired. Please sign in again.");
+    }
+
+    try {
+        const user: ChatUser = await findUserById(claims.userID);         // The user must still exist
+        if (!(await isCurrentSession(user.id, claims.sessionId))) {       // Replaced or ended
+            return sessionError("Your session has expired. Please sign in again.");
+        }
+
+        return { claims, user };
+    } catch (error) {
+        console.log(error);
+        return new Error("Could not check your session. Please try again.");        // Not a refusal of the session: the cookie stays
+    }
+}
+
+function sessionError(message: string): Error & { data: { code: string } } {
+    return Object.assign(new Error(message), { data: { code: ERROR_CODE_SESSION_INVALID } });
+}
+
+/**
+ * Every custom namespace requires the session cookie (see authenticate).
  */
 export function authenticateNamespaces(io: Server): void {
     [NAMESPACE_HOME_ENDPOINT, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT].forEach((endpoint: string) => {
@@ -45,33 +76,28 @@ export function authenticateNamespaces(io: Server): void {
             } else {
                 limitEvents(socket);
             }
-            const claims = verifyToken(socket.handshake.auth?.token);
-            if (!claims) {
-                return next(new Error("Not authenticated."));
+
+            const result = await authenticate(socket);
+            if (result instanceof Error) {
+                return next(result);
             }
 
-            try {
-                const user = await findUserById(claims.userID);         // The user must still exist
-                if (!(await isCurrentSession(user.id, claims.sessionId))) {
-                    return next(new Error("Not authenticated."));
-                }
-
-                socket.userID = user.id;
-                socket.username = user.username;
-                socket.data.userID = user.id;                           // Readable through fetchSockets, which closeNamespaceSockets uses
-                socket.data.sessionId = claims.sessionId;
-            } catch {
-                return next(new Error("Not authenticated."));
-            }
+            socket.userID = result.user.id;
+            socket.username = result.user.username;
+            socket.data.userID = result.user.id;                        // Readable through fetchSockets, which closeNamespaceSockets uses
+            socket.data.sessionId = result.claims.sessionId;
+            socket.data.connectionId = connectionId(socket);                  // The connection that this socket belongs to (shared with the main socket)
             next();
         });
     });
 }
 
 /**
- * Check if password matches username. Return an error if that is not the case. A user has one live session: signing in again
- * replaces the previous one. Whether a user is already connected is decided by the sockets that exist (the room named after the
- * user ID), never by a database flag that a crash or a dropped connection can leave behind.
+ * Signs the user in on the main socket with the session cookie. The password is checked by the sign in request (sessionController.ts),
+ * which sets the cookie; no password travels over a socket. A user has one live connection: connecting replaces the older connections
+ * of the user. Whether a user is already connected is decided by the sockets that exist (the room named after the user ID), never by a
+ * database flag that a crash or a dropped connection can leave behind. Connecting does not count against the sign in limits: the
+ * cookie cannot be guessed, and a restart or a refresh of many clients behind one address must not lock them out.
  * The Socket instance is not actually connected when the middleware gets executed, which means that no disconnect event will be emitted 
  * if the connection eventually fails.
  */
@@ -79,83 +105,27 @@ export function login(io: Server): void {
     io.use(async (socket: ISocket, next) => {
         limitEvents(socket, 10);
 
-        if (typeof socket.handshake.auth?.token === "string") {
-            return resumeSession(io, socket, socket.handshake.auth.token, next);
+        const result = await authenticate(socket);
+        if (result instanceof Error) {
+            return next(result);
         }
-
-        const { username: rawUsername, password } = socket.handshake.auth ?? {};
-        if (typeof rawUsername !== "string" || typeof password !== "string" || !rawUsername || !password
-            || rawUsername.length > MAX_USERNAME_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
-            return next(new Error("Invalid credentials."));
-        }
-
-        // Mobile keyboards often add a space after a suggested word. Usernames never contain spaces, so they are removed. The password is
-        // never trimmed. The rate limit key ignores case, because "Bob" and "bob" are the same account (lookups ignore case).
-        const username: string = rawUsername.trim();
-        if (!username) {
-            return next(new Error("Invalid credentials."));
-        }
-
-        const ip: string = clientKey(socketAddress(socket));
-        const limitKey: string = username.toLowerCase();
-        if (isLoginBlocked(ip, limitKey)) {
-            const error: Error & { data?: unknown } = new Error("Too many sign-in attempts. Try again in a few minutes.");
-            error.data = { code: ERROR_CODE_RATE_LIMITED };       // Not a refusal of the credentials: a signed-in client must wait and try again, not sign out
-            return next(error);
-        }
-
-        // Counted before the password is checked, so parallel attempts cannot all slip in before the first failure is recorded.
-        recordLoginAttempt(ip, limitKey);
-
-        const isValidCredentials: boolean = await isCorrectPassword(username, password);
-        if (!isValidCredentials) {
-            return next(new Error("Invalid credentials."));
-        }
-
-        recordLoginSuccess(ip, limitKey);       // A correct password gives the budget back
 
         try {
-            await startSession(io, socket, await findUserByUsername(username));
+            await startConnection(io, socket, result.user, result.claims.sessionId);
             return next();
         } catch (error) {
             console.log(error);
         }
 
-        return next(new Error(`Could not sign in ${username}.`));
+        next(new Error("Could not sign you in. Please try again."));
     });
 }
 
 /**
- * Signs a user in again with the signed token that the client keeps in sessionStorage, so a page refresh does not sign the user out.
- * The token is what the server handed out after a password sign in; nothing about it can be guessed, so this does not count against the
- * sign-in limits (a restart or a refresh of many clients behind one address must not lock them out). The user must still exist.
+ * The user is connected on this socket. The older connections of the user are told that they were replaced, and their namespace sockets
+ * are closed. The session itself does not change: it belongs to the sign in, not to a connection.
  */
-async function resumeSession(io: Server, socket: ISocket, token: string, next: (error?: Error) => void): Promise<void> {
-    const claims = verifyToken(token);
-    if (!claims) {
-        return next(new Error("Your session has expired. Please sign in again."));
-    }
-
-    try {
-        if (!(await isCurrentSession(claims.userID, claims.sessionId))) {       // Replaced or ended: it must not replace the session that is current
-            return next(new Error("Your session has expired. Please sign in again."));
-        }
-
-        await startSession(io, socket, await findUserById(claims.userID));
-        return next();
-    } catch (error) {
-        console.log(error);
-    }
-
-    next(new Error("Could not resume your session. Please sign in again."));
-}
-
-/**
- * The user is signed in on this socket, in a new session. A user has one live session: the older sockets of the user are told that they
- * were replaced, and the namespace sockets of the older session are closed, because their token is no longer valid.
- */
-async function startSession(io: Server, socket: ISocket, user: ChatUser): Promise<void> {
-    const sessionId: string = await startUserSession(user.id);
+async function startConnection(io: Server, socket: ISocket, user: ChatUser, sessionId: string): Promise<void> {
     const previousSockets = await io.in(user.id).fetchSockets();
 
     socket.userID = user.id;                    // Set permanent user ID on the socket (since socket IDs change every connection)
@@ -168,7 +138,7 @@ async function startSession(io: Server, socket: ISocket, user: ChatUser): Promis
         previous.disconnect();                  // Not disconnect(true): that would close the whole shared connection and make the old client reconnect
     });
 
-    await closeNamespaceSockets(io, user.id, sessionId);
+    await closeNamespaceSockets(io, user.id, connectionId(socket));
 }
 
 /**
