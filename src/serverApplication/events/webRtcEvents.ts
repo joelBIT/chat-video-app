@@ -6,7 +6,7 @@ import type { ChatUser, Offer } from "../../types";
 import type { ISocket } from "../interfaces";
 import { addAnswererIceCandidate, addOfferIceCandidate, initializeOffers, deleteOffersByOfferer, deleteOffersByParticipant, deleteUnansweredOffer, 
     findOfferByParticipant, getOfferByOffererUsername, saveAnswer, saveOffer } from "../dao/webRtcDAO";
-import { findUserByUsername, updateInCallStatus } from "../dao/userDAO";
+import { findUserByUsername, toPublicUser, updateInCallStatus } from "../dao/userDAO";
 import { isCallBlocked, recordCallAttempt } from "../utils/rateLimit";
 
 /**
@@ -262,7 +262,7 @@ async function updateUserStatus(io: Server, username: string, inCall: boolean): 
         const user: ChatUser = await findUserByUsername(username);
         await updateInCallStatus(user.id, inCall);
         user.inCall = inCall;
-        io.emit(USER_UPDATED, user);
+        io.emit(USER_UPDATED, toPublicUser(user));
     } catch (error) {
         console.log(error);
     }

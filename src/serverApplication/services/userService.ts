@@ -1,5 +1,5 @@
 import type { Server } from 'socket.io';
-import { findUserById, getHashedPasswordForUsername } from '../dao/userDAO';
+import { findUserById, getHashedPasswordForUsername, toPublicUser } from '../dao/userDAO';
 import { getRoomsInNamespace } from '../dao/roomDAO';
 import { isCommonRoom, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, NAMESPACE_ID_GAMES, NAMESPACE_ID_HOME,
     ROOM_NAME_ANNOUNCEMENTS, ROOM_NAME_GENERAL, ROOM_NAME_LOBBY, ROOM_NAME_SUPPORT, USER_JOINED, USER_UPDATED } from '../utils/constants';
@@ -50,7 +50,7 @@ export async function addUserToCommonRooms(userID: string): Promise<void> {
  */
 export async function announceNewUser(io: Server, userID: string): Promise<void> {
     try {
-        io.emit(USER_UPDATED, await findUserById(userID));          // Before the memberships, so the client knows the user when the member shows up
+        io.emit(USER_UPDATED, toPublicUser(await findUserById(userID)));          // Before the memberships, so the client knows the user when the member shows up
 
         const namespaces = [
             { endpoint: NAMESPACE_HOME_ENDPOINT, id: NAMESPACE_ID_HOME },

@@ -29,7 +29,8 @@ export type ChatUser = {
     avatar: string,
     inCall: boolean,
     online: boolean,
-    lastActive: number,     // When the user was last active (datetime when logging in/logging out)
+    lastActive?: number,    // When the user was last active (datetime when logging in/logging out). Only the user itself gets it: it is "last seen"
+                            // for everybody else (see toPublicUser)
     admin?: boolean         // true for an administrator, who may write in the read-only rooms (Announcements)
 }
 

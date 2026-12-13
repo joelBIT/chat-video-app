@@ -3,6 +3,12 @@ import User, { USERNAME_COLLATION } from '../schemas/userSchema';
 import type { ChatUser } from '../../types';
 import { assertString } from '../utils/validate';
 
+/**
+ * The fields that are read from the database for a user. A whitelist, so the password hash and the session ID are never loaded into
+ * memory for the lookups that only need the profile (they are read by their own functions below, where they are needed).
+ */
+const USER_FIELDS: string = "username avatar inCall online lastActive role";
+
 interface Credentials {
     username: string,
     password: string
@@ -22,7 +28,7 @@ export async function createUser(credentials: Credentials): Promise<ChatUser> {
  */
 export async function findUserByUsername(username: string): Promise<ChatUser> {
     assertString(username, "username");
-    const user = await User.findOne({username}).collation(USERNAME_COLLATION);
+    const user = await User.findOne({username}).collation(USERNAME_COLLATION).select(USER_FIELDS);
     if (!user) {
         throw new Error(`Could not find user with username ${username}`);
     }
@@ -32,7 +38,7 @@ export async function findUserByUsername(username: string): Promise<ChatUser> {
 
 export async function findUserById(userID: string): Promise<ChatUser> {
     assertString(userID, "userID");
-    const user = await User.findById(userID);
+    const user = await User.findById(userID).select(USER_FIELDS);
     if (!user) {
         throw new Error(`Could not find user with ID ${userID}`);
     }
@@ -45,13 +51,16 @@ export async function usernameExists(username: string): Promise<boolean> {
     return (await User.exists({ username }).collation(USERNAME_COLLATION)) !== null;      // Ignores case, like the unique index
 }
 
+/**
+ * All users as every client may see them (see toPublicUser).
+ */
 export async function getAllUsers(): Promise<ChatUser[]> {
     const mappedUsers: ChatUser[] = [];
 
     try {
-        const users = await User.find({});
+        const users = await User.find({}).select(USER_FIELDS);
         for (let i = 0; i < users.length; i++) {
-            mappedUsers.push(mapDatabaseUser(users[i]));
+            mappedUsers.push(toPublicUser(mapDatabaseUser(users[i])));
         }
     } catch (error) {
         console.log(error);
@@ -123,12 +132,22 @@ export async function updateInCallStatus(userID: string, inCall: boolean): Promi
 }
 
 export async function updateAvatar(userID: string, avatar: string): Promise<ChatUser> {
-    const user = await User.findByIdAndUpdate(userID, { avatar }, { new: true });
+    const user = await User.findByIdAndUpdate(userID, { avatar }, { new: true }).select(USER_FIELDS);
     if (!user) {
         throw new Error(`Could not find user with ID ${userID}`);
     }
 
     return mapDatabaseUser(user);
+}
+
+/**
+ * What every other client may know about a user. The administrator flag and lastActive are left out: who the administrators are, and when
+ * each user was last seen, are not for everybody. A user's own client gets the whole user (the NAMESPACES event), and its store keeps the
+ * two values when a public update about the user arrives (saveUser). Whitelisted, so a field that is added to ChatUser later is private
+ * until it is added here.
+ */
+export function toPublicUser(user: ChatUser): ChatUser {
+    return { id: user.id, username: user.username, avatar: user.avatar, inCall: user.inCall, online: user.online };
 }
 
 /**

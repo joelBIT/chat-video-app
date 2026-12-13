@@ -369,5 +369,14 @@ export function removeUserFromRoom(roomID: string, userID: string, namespaceID: 
  * the two can never differ.
  */
 export function saveUser(user: ChatUser): void {
-    chatStore.setState((state: ChatState) => ({ ...state, users: { ...state.users, [user.id]: user } }));
+    chatStore.setState((state: ChatState) => {
+        // Updates about a user are public: they have no administrator flag and no lastActive (see toPublicUser on the server). The signed-in
+        // user keeps the two values that the server gave it when it signed in.
+        const current: ChatUser | undefined = state.users[user.id];
+        const next: ChatUser = user.id === state.currentUserId && current
+            ? { ...user, admin: user.admin ?? current.admin, lastActive: user.lastActive ?? current.lastActive }
+            : user;
+
+        return { ...state, users: { ...state.users, [next.id]: next } };
+    });
 }
