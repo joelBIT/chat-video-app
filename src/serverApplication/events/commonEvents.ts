@@ -19,7 +19,8 @@ const CUSTOM_NAMESPACES: { endpoint: string, id: number }[] = [
  * Common rooms that all clients are members of are "General", "Support", "Lobby", and "Announcements".
  *
  * The rooms and their members are read from the database every time a socket connects. A copy taken at startup would miss the rooms
- * created, and the members added, since then.
+ * created, and the members added, since then. They are joined in a middleware, before the connection is accepted: a client sends what it
+ * buffered while disconnected as soon as it is told that it is connected, and must be in its rooms by then.
  *
  * Connecting does not announce anything to the other clients (USER_JOINED): the user is already a member of these rooms, and every client
  * gets the member lists with its data when it connects. An announcement per connection would be sent to every member of every room, so
@@ -29,34 +30,37 @@ export async function initializeCommonEvents(io: Server): Promise<void> {
     await createDatabaseCollections();          // Seeds namespaces and common rooms; a failure stops the startup
 
     CUSTOM_NAMESPACES.forEach(({ endpoint, id }) => {
-        io.of(endpoint).on("connection", async (socket: ISocket) => {
+        // Runs after the authentication middleware (see authenticateNamespaces), which sets the user ID
+        io.of(endpoint).use(async (socket: ISocket, next) => {
             const userID = socket.userID;
             if (!userID) {
-                socket.disconnect(true);
-                return;
+                return next(new Error("You are not signed in."));
             }
 
             try {
+                const rooms: Room[] = await getRoomsInNamespace(id);
+                const joined: string[] = rooms
+                    .filter((room: Room) => isCommonRoom(room.name) || room.members.includes(userID))
+                    .map((room: Room) => room.id);
+                socket.join(joined);
+                socket.data.joinedRooms = joined;
+                next();
+            } catch (error) {
+                console.log(error);
+                next(new Error("Could not load your rooms. Please try again."));       // The client connects again (see namespaceRetry)
+            }
+        });
+
+        io.of(endpoint).on("connection", async (socket: ISocket) => {
+            const userID = socket.userID!;                  // Checked by the middleware
+            try {
                 console.log(`connected username ${socket.username}`);
 
-                const rooms: Room[] = await getRoomsInNamespace(id);
-                if (!socket.connected) {
-                    return;             // Dropped while the rooms were loaded
-                }
-
-                const joined: string[] = [];
-                rooms.forEach((room: Room) => {
-                    if (isCommonRoom(room.name) || room.members.includes(userID)) {
-                        socket.join(room.id);
-                        joined.push(room.id);
-                    }
-                });
-
-                // Messages sent after the data was loaded but before this socket joined. Queried after the join, so nothing falls between.
-                // (The DM socket joins its personal room synchronously on connection, see dmEvents.)
+                // Messages sent after the data was loaded but before this socket could receive them. Queried now that the socket is connected
+                // and in its rooms, so nothing falls between. (The DM socket joins its personal room synchronously on connection, see dmEvents.)
                 const since: number | undefined = missedSince(userID);
                 if (since !== undefined) {
-                    const missed = await getMessagesSince(since, userID, id === NAMESPACE_ID_DM ? null : joined);
+                    const missed = await getMessagesSince(since, userID, id === NAMESPACE_ID_DM ? null : socket.data.joinedRooms);
                     if (missed.length > 0) {
                         socket.emit(MISSED_MESSAGES, missed);
                     }
