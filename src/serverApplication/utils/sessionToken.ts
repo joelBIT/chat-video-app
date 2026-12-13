@@ -12,6 +12,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 export interface TokenClaims {
     userID: string;
     sessionId: string;
+    expiresAt: number;          // Open connections are closed at this time (see auth.ts)
 }
 
 export const SESSION_TTL_MS = 24 * 60 * 60 * 1000;           // The cookie lives as long as the token
@@ -48,7 +49,7 @@ export function issueToken(userID: string, sessionId: string): string {
 }
 
 /**
- * @returns the user ID and session ID inside a valid, unexpired token, otherwise null. Whether the session is still the current one
+ * @returns the user ID, session ID and expiry time inside a valid, unexpired token, otherwise null. Whether the session is still the current one
  *          is not checked here.
  */
 export function verifyToken(token: unknown): TokenClaims | null {
@@ -70,7 +71,7 @@ export function verifyToken(token: unknown): TokenClaims | null {
 
     try {
         const { uid, sid, exp } = JSON.parse(Buffer.from(payload, "base64url").toString());
-        return typeof uid === "string" && typeof sid === "string" && sid && typeof exp === "number" && exp > Date.now() ? { userID: uid, sessionId: sid } : null;
+        return typeof uid === "string" && typeof sid === "string" && sid && typeof exp === "number" && exp > Date.now() ? { userID: uid, sessionId: sid, expiresAt: exp } : null;
     } catch {
         return null;
     }

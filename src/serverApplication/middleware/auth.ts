@@ -7,7 +7,7 @@ import { readSessionCookie } from "../utils/sessionCookie";
 import { findUserById, isCurrentSession } from "../dao/userDAO";
 import type { ChatUser } from "../../types";
 import { DENY_CALL, END_CALL, ERROR_CODE_SESSION_INVALID, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, NEW_ANSWER, NEW_OFFER, NEW_OFFER_CANCELLED,
-    SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER, SESSION_REPLACED } from "../utils/constants";
+    SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER, SERVER_ERROR, SESSION_REPLACED } from "../utils/constants";
 import { passwordProblem, usernameProblem } from "../utils/validate";
 import { limitEvents } from "../utils/safeSocket";
 import { closeNamespaceSockets, connectionId } from "../utils/sessionSockets.ts";
@@ -63,6 +63,20 @@ function sessionError(message: string): Error & { data: { code: string } } {
 }
 
 /**
+ * The token is only checked when a socket connects, so a connection that is open when the token expires is closed here.
+ * Call this from a "connection" handler, not from the middleware: a connection that fails after the middleware emits no
+ * disconnect event, which would leave the timer behind.
+ */
+function disconnectWhenExpired(socket: ISocket, notify?: () => void): void {
+    const timer = setTimeout(() => {
+        notify?.();
+        socket.disconnect();                    // Not disconnect(true): the other sockets of the connection have their own timers
+    }, Math.max(0, socket.data.expiresAt - Date.now()));
+
+    socket.on("disconnect", () => clearTimeout(timer));
+}
+
+/**
  * Every custom namespace requires the session cookie (see authenticate).
  */
 export function authenticateNamespaces(io: Server): void {
@@ -87,8 +101,11 @@ export function authenticateNamespaces(io: Server): void {
             socket.data.userID = result.user.id;                        // Readable through fetchSockets, which closeNamespaceSockets uses
             socket.data.sessionId = result.claims.sessionId;
             socket.data.connectionId = connectionId(socket);                  // The connection that this socket belongs to (shared with the main socket)
+            socket.data.expiresAt = result.claims.expiresAt;
             next();
         });
+
+        io.of(endpoint).on("connection", (socket: ISocket) => disconnectWhenExpired(socket));
     });
 }
 
@@ -110,6 +127,8 @@ export function login(io: Server): void {
             return next(result);
         }
 
+        socket.data.expiresAt = result.claims.expiresAt;
+
         try {
             await startConnection(io, socket, result.user, result.claims.sessionId);
             return next();
@@ -119,6 +138,10 @@ export function login(io: Server): void {
 
         next(new Error("Could not sign you in. Please try again."));
     });
+
+    // The main socket also says why: the client shows this message and returns to the sign-in page.
+    io.on("connection", (socket: ISocket) => disconnectWhenExpired(socket,
+        () => socket.emit(SERVER_ERROR, "Your session has expired. Please sign in again.")));
 }
 
 /**
