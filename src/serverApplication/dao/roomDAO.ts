@@ -1,5 +1,5 @@
 import type { Room } from "../../types";
-import RoomSchema from "../schemas/roomSchema";
+import RoomSchema, { ROOM_NAME_COLLATION } from "../schemas/roomSchema";
 import { AppError } from "../errors/AppError";
 import { assertString } from "../utils/validate";
 
@@ -11,7 +11,7 @@ import { assertString } from "../utils/validate";
  */
 export async function saveRoom(room: Room, password: string): Promise<Room> {
     assertString(room.name, "room.name");
-    const exists = await RoomSchema.exists({ name: room.name });
+    const exists = await RoomSchema.exists({ name: room.name }).collation(ROOM_NAME_COLLATION);        // Ignores case, like the unique index
     if (!exists) {
         const result = await RoomSchema.create({
             name: room.name,

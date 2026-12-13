@@ -1,13 +1,15 @@
 import mongoose from 'mongoose';
 import { PasswordManager } from '../utils/passwordManager';
 
+/** Room names are unique without regard to case: a user cannot create "general" next to "General". */
+export const ROOM_NAME_COLLATION = { locale: "en", strength: 2 } as const;
+
 export const roomSchema = new mongoose.Schema({ 
     name: { 
         type: String,
         required: [true, "A room must have a name"],
         maxLength: [20, "A room name is limited to 20 characters"],
         minLength: [3, "A room name must consist of at least 3 characters"],
-        unique: true,
         trim: true
     },
     namespaceId: {
@@ -26,6 +28,10 @@ export const roomSchema = new mongoose.Schema({
     },
     members: [String]                  // A member string is a user ID
 });
+
+// Unique, ignoring case. Older databases also still have the case-sensitive index (name_1), which does no harm. This index cannot be built
+// while two rooms differ only in case: rename or delete one of them, then restart.
+roomSchema.index({ name: 1 }, { unique: true, name: "name_ci", collation: ROOM_NAME_COLLATION });
 
 roomSchema.pre('save', async function() {
     if (this.isModified('password') && this.get('password').length > 0) {
