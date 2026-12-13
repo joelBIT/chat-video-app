@@ -10,6 +10,8 @@ import "./RoomPasswordModal.css";
 export function RoomPasswordModal({ room, close }: { room: Room, close: () => void }): ReactElement {
     const [password, setPassword] = useState<string>('');
     const [response, setResponse] = useState<ActionState>({message: '', success: false});
+    const [isJoining, setIsJoining] = useState<boolean>(false);
+    const joiningRef = useRef<boolean>(false);          // Synchronous guard: state is not updated yet when a second click arrives
     const dialogRef = useRef<HTMLDialogElement>(null);
     const { joinPrivateRoom } = useRoom();
 
@@ -19,13 +21,28 @@ export function RoomPasswordModal({ room, close }: { room: Room, close: () => vo
         }
     }, []);
 
+    /**
+     * A second click while the server is still checking the password is ignored: every attempt counts towards the server's lockout, so a
+     * double click would use up two of the attempts, or join twice.
+     */
     async function joinRoom(): Promise<void> {
-        const data: ActionState = await joinPrivateRoom(room, password);
-        setResponse(data);
-        if (data.success) {
-            close();
-        } else {
-            setPassword('');
+        if (joiningRef.current || password.length < 1) {
+            return;
+        }
+
+        joiningRef.current = true;
+        setIsJoining(true);
+        try {
+            const data: ActionState = await joinPrivateRoom(room, password);
+            setResponse(data);
+            if (data.success) {
+                close();
+            } else {
+                setPassword('');
+            }
+        } finally {
+            joiningRef.current = false;
+            setIsJoining(false);
         }
     }
 
@@ -54,7 +71,7 @@ export function RoomPasswordModal({ room, close }: { room: Room, close: () => vo
 
             <section className='roomPasswordModal__buttons'>
                 <button onClick={close} className="app-button"> Close </button>
-                <button onClick={joinRoom} className="app-button" disabled={password.length < 1}> Join </button>
+                <button onClick={joinRoom} className="app-button" disabled={password.length < 1 || isJoining}> {isJoining ? "Joining..." : "Join"} </button>
             </section>
         </dialog>
     );

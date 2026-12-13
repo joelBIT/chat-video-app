@@ -11,6 +11,8 @@ import "./MenuModal.css";
 export function MenuModal({member, isOpen, close, anchorRef}: {member: ChatUser, isOpen: boolean, close: () => void, anchorRef?: RefObject<HTMLElement | null>}): ReactElement {
     const modalRef = useRef<HTMLDivElement>(null);
     const [errorMessage, setErrorMessage] = useState<string>('');
+    const [isOpening, setIsOpening] = useState<boolean>(false);
+    const openingRef = useRef<boolean>(false);          // Synchronous guard: state is not updated yet when a second click arrives
     const { createPrivateRoom } = useRoom();
 
      useEffect(() => {
@@ -37,10 +39,21 @@ export function MenuModal({member, isOpen, close, anchorRef}: {member: ChatUser,
      * On success the page switches to the DM view, which unmounts this modal.
      */
     async function toPrivateChatRoom(): Promise<void> {
+        if (openingRef.current) {
+            return;                 // The conversation is already being opened: a second click must not send a second request
+        }
+
+        openingRef.current = true;
+        setIsOpening(true);
         setErrorMessage('');
-        const result: ActionState = await createPrivateRoom(member);
-        if (!result.success) {
-            setErrorMessage(result.message);
+        try {
+            const result: ActionState = await createPrivateRoom(member);
+            if (!result.success) {
+                setErrorMessage(result.message);
+            }
+        } finally {
+            openingRef.current = false;
+            setIsOpening(false);
         }
     }
 
@@ -59,7 +72,7 @@ export function MenuModal({member, isOpen, close, anchorRef}: {member: ChatUser,
             <section className="menu-modal__content">
                 <h2 className="menu-modal__username"> {member.username} </h2>
 
-                <article className="communication-button" onClick={toPrivateChatRoom}>
+                <article className="communication-button" onClick={toPrivateChatRoom} aria-busy={isOpening}>
                     <img 
                         src="/chat-black.svg" 
                         alt="Text chat icon" 
@@ -67,7 +80,7 @@ export function MenuModal({member, isOpen, close, anchorRef}: {member: ChatUser,
                         className="button__icon" 
                     />
 
-                    <h2 className="button__label"> Chat </h2>
+                    <h2 className="button__label"> {isOpening ? "Opening..." : "Chat"} </h2>
                 </article>
 
                 {
