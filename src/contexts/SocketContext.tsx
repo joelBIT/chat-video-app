@@ -1,7 +1,7 @@
 import { createContext, type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { session, socket } from "../socket-client";
 import { useMultiplex } from "../hooks";
-import { loadInitialData, resetChat, saveUser } from "../clientApplication/stores/chatStore";
+import { loadInitialData, resetChat, restartSync, saveUser, startSync } from "../clientApplication/stores/chatStore";
 import { cancelSessionCookieRemoval, removeSessionCookie, resumeSessionCookieRemoval } from "../clientApplication/services/sessionCookieRemoval";
 import type { ActionState, Namespace, ChatUser } from "../types";
 import { ERROR_CODE_SESSION_INVALID, NAMESPACES, SERVER_ERROR, SESSION_ENDPOINT, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../serverApplication/utils/constants";
@@ -139,6 +139,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
 
     useEffect(() => {
         function onConnect(): void {
+            startSync();                    // The server now sends the data: keep what arrives before it (see loadInitialData)
             setIsConnected(true);
         }
 
@@ -149,6 +150,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
          */
         function onDisconnect(reason: string): void {
             setIsConnected(false);
+            restartSync();                  // The namespace sockets may be back, and receiving, before this one is
 
             if (reason === "io server disconnect" && isReadyRef.current) {
                 clearLocalSession();
@@ -225,7 +227,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         }
 
         if (socket.connected) {
-            onConnect();
+            setIsConnected(true);           // Not onConnect(): no data is on its way for a connection that was already up
         }
 
         socket.on("connect", onConnect);                        // You connect

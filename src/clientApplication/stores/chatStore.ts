@@ -51,6 +51,36 @@ export function getChatState(): ChatState {
 
 
 /*************
+* Syncing    *
+*************/
+
+type Update = (state: ChatState) => ChatState;
+
+/**
+ * The live updates received while the client waits for its data from the server (null when it is not waiting). The data is a snapshot that
+ * may be older than these updates, so loadInitialData applies them again on top of it. Every live update can safely be applied twice.
+ */
+let pendingUpdates: Update[] | null = null;
+
+/** The connection dropped: record from here on. Anything recorded before is covered by the data of the next connection. */
+export function restartSync(): void {
+    pendingUpdates = [];
+}
+
+/** The connection is up and data is on its way. Keeps what was recorded since the drop. */
+export function startSync(): void {
+    pendingUpdates ??= [];
+}
+
+/** An update that did not come with the initial data. It shows at once, and is recorded if a snapshot is still on its way. */
+function applyUpdate(update: Update): void {
+    chatStore.setState(update);
+    pendingUpdates?.push(update);
+}
+
+
+
+/*************
 * Selectors  *
 *************/
 
@@ -247,6 +277,9 @@ function withConversationMessage(state: ChatState, message: Message): ChatState 
  * The selection is cleared if the room no longer exists, for example a conversation that never got a message.
  */
 export function loadInitialData(namespaces: Namespace[], user: ChatUser, members: ChatUser[]): void {
+    const updates: Update[] = pendingUpdates ?? [];
+    pendingUpdates = null;
+
     chatStore.setState((state: ChatState) => {
         const users: Record<string, ChatUser> = { ...state.users };
         members.forEach((member: ChatUser) => { users[member.id] = member; });
@@ -254,7 +287,9 @@ export function loadInitialData(namespaces: Namespace[], user: ChatUser, members
         const signedInUser: ChatUser | undefined = state.currentUserId === user.id ? state.users[user.id] : undefined;
         users[user.id] = signedInUser ? { ...user, lastActive: signedInUser.lastActive } : user;
 
-        const next: ChatState = { ...state, namespaces, users, currentUserId: user.id };
+        // The live updates go on top of the snapshot, before the selection is checked: a room that only they know about must be kept
+        const loaded: ChatState = { ...state, namespaces, users, currentUserId: user.id };
+        const next: ChatState = updates.reduce((current: ChatState, update: Update) => update(current), loaded);
         if (state.selectedNamespaceId === NAMESPACE_ID_NONE) {      // Nothing is selected until the first sign in, and again after a logout
             return { ...next, selectedNamespaceId: NAMESPACE_ID_HOME, selectedRoomId: ROOM_ID_NONE, roomError: '' };
         }
@@ -269,6 +304,7 @@ export function loadInitialData(namespaces: Namespace[], user: ChatUser, members
 
 /** The state of the application is reset (logout). */
 export function resetChat(): void {
+    pendingUpdates = null;
     chatStore.setState(() => ({ ...initialState, tabVisible: isDocumentVisible() }));
 }
 
@@ -333,7 +369,7 @@ export function setRoomError(message: string): void {
  * Save room in its namespace if room does not already exist.
  */
 export function saveRoom(newRoom: Room): void {
-    chatStore.setState((state: ChatState) => updateNamespace(state, newRoom.namespaceId, (namespace: Namespace) => {
+    applyUpdate((state: ChatState) => updateNamespace(state, newRoom.namespaceId, (namespace: Namespace) => {
         if (namespace.rooms.some((room: Room) => room.id === newRoom.id)) {
             return namespace;
         }
@@ -347,7 +383,7 @@ export function saveRoom(newRoom: Room): void {
  * keeps its place in the list, so the rooms do not jump around.
  */
 export function upsertRoom(newRoom: Room): void {
-    chatStore.setState((state: ChatState) => {
+    applyUpdate((state: ChatState) => {
         const next: ChatState = updateNamespace(state, newRoom.namespaceId, (namespace: Namespace) => ({
             ...namespace,
             rooms: namespace.rooms.some((room: Room) => room.id === newRoom.id)
@@ -363,7 +399,7 @@ export function upsertRoom(newRoom: Room): void {
  * Removes a room for the user when the user leaves the room.
  */
 export function removeRoom(roomID: string, namespaceID: number): void {
-    chatStore.setState((state: ChatState) => updateNamespace(state, namespaceID, (namespace: Namespace) => {
+    applyUpdate((state: ChatState) => updateNamespace(state, namespaceID, (namespace: Namespace) => {
         if (!namespace.rooms.some((room: Room) => room.id === roomID)) {
             return namespace;
         }
@@ -373,11 +409,11 @@ export function removeRoom(roomID: string, namespaceID: number): void {
 }
 
 export function saveMessage(message: Message, namespaceID: number): void {
-    chatStore.setState((state: ChatState) => withMessage(state, message, namespaceID));
+    applyUpdate((state: ChatState) => withMessage(state, message, namespaceID));
 }
 
 export function saveConversationMessage(message: Message): void {
-    chatStore.setState((state: ChatState) => withConversationMessage(state, message));
+    applyUpdate((state: ChatState) => withConversationMessage(state, message));
 }
 
 /**
@@ -385,20 +421,20 @@ export function saveConversationMessage(message: Message): void {
  * one update, so the UI renders once.
  */
 export function saveMissedMessages(messages: Message[], namespaceID: number): void {
-    chatStore.setState((state: ChatState) => messages.reduce(
+    applyUpdate((state: ChatState) => messages.reduce(
         (current: ChatState, message: Message) => namespaceID === NAMESPACE_ID_DM ? withConversationMessage(current, message) : withMessage(current, message, namespaceID),
         state
     ));
 }
 
 export function addUserToRoom(roomID: string, userID: string, namespaceID: number): void {
-    chatStore.setState((state: ChatState) => updateRoom(state, namespaceID, roomID, (room: Room) => {
+    applyUpdate((state: ChatState) => updateRoom(state, namespaceID, roomID, (room: Room) => {
         return room.members.includes(userID) ? room : { ...room, members: [...room.members, userID] };
     }));
 }
 
 export function removeUserFromRoom(roomID: string, userID: string, namespaceID: number): void {
-    chatStore.setState((state: ChatState) => updateRoom(state, namespaceID, roomID, (room: Room) => {
+    applyUpdate((state: ChatState) => updateRoom(state, namespaceID, roomID, (room: Room) => {
         // The signed-in user left a private room: its members and messages are only for members. The server sends both again on rejoining.
         if (room.private && userID === state.currentUserId) {
             return { ...room, members: [], history: [] };
@@ -413,7 +449,7 @@ export function removeUserFromRoom(roomID: string, userID: string, namespaceID: 
  * the two can never differ.
  */
 export function saveUser(user: ChatUser): void {
-    chatStore.setState((state: ChatState) => {
+    applyUpdate((state: ChatState) => {
         // Updates about a user are public: they have no administrator flag and no lastActive (see toPublicUser on the server). The signed-in
         // user keeps the two values that the server gave it when it signed in.
         const current: ChatUser | undefined = state.users[user.id];
