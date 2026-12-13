@@ -24,6 +24,7 @@
             width: 70px;
             cursor: pointer;
             padding: 0.2rem;
+            border: 1px solid transparent;
 
             & .namespace-image {
                 width: 40px;

@@ -184,4 +184,9 @@ main {
             }
         }
     }
+
+    & .error-message {
+        max-width: 400px;
+        text-align: center;
+    }
 }
