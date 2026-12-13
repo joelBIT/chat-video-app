@@ -135,28 +135,35 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
 
         safeOn(socket, LEAVE_ROOM, async (roomID: unknown, ackCallback: unknown) => {
             if (typeof roomID !== "string") {
-                return;
+                return sendAck(ackCallback, false, "Invalid room.");
             }
 
-            // The room is needed to know who may be told. For an unknown ID this throws (safeOn logs it), so nothing is announced for it,
-            // and a room of another namespace cannot be left from here.
-            const room: Room = await getRoomByID(roomID);
-            if (room.namespaceId !== NAMESPACE_ID_GAMES || isCommonRoom(room.name)) {
-                return;                 // Everybody stays a member of the common rooms (the client does not offer leaving them either)
-            }
+            try {
+                // The room is needed to know who may be told. A room of another namespace cannot be left from here.
+                const room: Room = await getRoomByID(roomID);
+                if (room.namespaceId !== NAMESPACE_ID_GAMES) {
+                    return sendAck(ackCallback, false, "Invalid room.");
+                }
+                if (isCommonRoom(room.name)) {
+                    return sendAck(ackCallback, false, "You cannot leave this room.");      // Everybody stays a member of the common rooms
+                }
 
-            if (!(await isMember(userID, roomID))) {
-                return sendAck(ackCallback, true, "You are not in this room.");        // Nothing changes, so nothing is announced
-            }
-            if (isMembershipChangeBlocked(userID)) {
-                return sendAck(ackCallback, false, "You joined and left too many rooms. Try again in a minute.");
-            }
+                if (!(await isMember(userID, roomID))) {
+                    return sendAck(ackCallback, true, "You are not in this room.");        // Nothing changes, so nothing is announced
+                }
+                if (isMembershipChangeBlocked(userID)) {
+                    return sendAck(ackCallback, false, "You joined and left too many rooms. Try again in a minute.");
+                }
 
-            recordMembershipChange(userID);
-            socket.leave(roomID);
-            await removeUserFromRoom(userID, roomID);
-            announce(io, socket, USER_LEFT, room, userID);
-            sendAck(ackCallback, true, "Left room.");
+                recordMembershipChange(userID);
+                await removeUserFromRoom(userID, roomID);       // First: if this fails the user is still a member, and still in the socket room
+                socket.leave(roomID);
+                announce(io, socket, USER_LEFT, room, userID);
+                sendAck(ackCallback, true, "Left room.");
+            } catch (error) {
+                console.log(error);
+                sendAck(ackCallback, false, "Could not leave the room.");
+            }
         });
     });
 }
