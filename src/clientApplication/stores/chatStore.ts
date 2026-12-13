@@ -240,15 +240,19 @@ function withConversationMessage(state: ChatState, message: Message): ChatState 
 /**
  * The data the server sends when the main socket signs in: the first time, and again after each automatic reconnect.
  *
- * First sign in: Home is selected. Reconnect: the data is replaced with the fresh data, but the selected namespace and room are kept, so the
- * user stays where they were (messages that arrived during the drop are part of the fresh history, and count as read in the open room). The
- * selection is cleared if the room no longer exists, for example a conversation that never got a message.
+ * First sign in: Home is selected. Reconnect: the data is replaced with the fresh data, but the selected namespace and room are kept, and so
+ * is the signed-in user's lastActive: by now the server has set it to the time of the drop, which would make older unread messages in rooms
+ * that were never opened count as read.
+ * The user stays where they were (messages that arrived during the drop are part of the fresh history, and count as read in the open room).
+ * The selection is cleared if the room no longer exists, for example a conversation that never got a message.
  */
 export function loadInitialData(namespaces: Namespace[], user: ChatUser, members: ChatUser[]): void {
     chatStore.setState((state: ChatState) => {
         const users: Record<string, ChatUser> = { ...state.users };
         members.forEach((member: ChatUser) => { users[member.id] = member; });
-        users[user.id] = user;
+        // Signed in already (a reconnect): the lastActive from the sign in still marks what the user has not seen
+        const signedInUser: ChatUser | undefined = state.currentUserId === user.id ? state.users[user.id] : undefined;
+        users[user.id] = signedInUser ? { ...user, lastActive: signedInUser.lastActive } : user;
 
         const next: ChatState = { ...state, namespaces, users, currentUserId: user.id };
         if (state.selectedNamespaceId === NAMESPACE_ID_NONE) {      // Nothing is selected until the first sign in, and again after a logout
