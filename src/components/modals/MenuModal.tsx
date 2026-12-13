@@ -60,7 +60,7 @@ export function MenuModal({member, isOpen, close, anchorRef}: {member: ChatUser,
     return (
         <div className="menu-modal" ref={modalRef}>
             <section className="menu-modal__header">
-                <img src={member.avatar} alt="User Avatar" className="user-avatar" />
+                <img src={`/${member.avatar}`} alt="User Avatar" className="user-avatar" />
              
                 <section className="menu-modal__status">
                     <h2 className="member-status"> {member.online ? "Online" : "Offline"} </h2>

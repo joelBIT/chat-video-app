@@ -26,7 +26,7 @@ export function UserCard({member}: {member: ChatUser}): ReactElement {
         <>
             <section ref={cardRef} className={member.username === user.username ? "userCard userCard-client" : "userCard"} onClick={openMenu}>
                 <article className="user-image">
-                    <img src={member.avatar} alt="User Avatar" className="user-avatar" />
+                    <img src={`/${member.avatar}`} alt="User Avatar" className="user-avatar" />
                     <div className={member.online ? "online-status online" : "online-status"} />
                 </article>
 
