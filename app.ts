@@ -23,6 +23,19 @@ dotenv.config({ path: './config.env' });
 mongoose.set('sanitizeFilter', true);       // Any {"$ne": ...} that reaches a filter is treated as a value, not an operator
 assertSessionSecret();          // Fail fast instead of at the first login: the secret must be set and long enough to be unguessable
 
+/**
+ * The address of this site, from the configuration (URL in config.env in production). It is the only origin that browsers may connect
+ * from, and where visitors of unknown paths are sent. A Host header must not decide that: the client writes it.
+ */
+const ORIGIN: string = process.env.NODE_ENV === 'production' ? process.env.URL as string : "https://localhost";
+if (process.env.NODE_ENV === 'production') {
+    try {
+        new URL(ORIGIN);
+    } catch {
+        throw new Error("URL in config.env must be the address of the site, for example https://chat.example.com");
+    }
+}
+
 const app = express();
 
 // req.ip (used by the rate limits) is the address of the other end of the connection. Behind reverse proxies that is the proxy, so every
@@ -45,8 +58,11 @@ app.get([PROFILE_URL, ROOMS_URL], (_req, res) => {
     res.sendFile("index.html", { root: import.meta.dirname + "/dist/" });
 });
 
-app.all('/{*path}', async (req, res) => {
-    res.redirect(`https://${req.get('host')}`);
+// Everything else goes to the front page. The address comes from the configuration: a redirect built from the Host header would send
+// visitors wherever a request claims (an "open redirect"). Outside production there is no configured address that includes the port, so
+// the Host header is used there, for a developer's own machine only.
+app.all('/{*path}', (req, res) => {
+    res.redirect(process.env.NODE_ENV === 'production' ? new URL(ORIGIN).origin : `https://${req.get('host')}`);
 });
 
 /**
@@ -87,8 +103,6 @@ const expressServer = createServer({
     key: readFileSync(`${CERT_DIR}/privkey.pem`), 
     cert: readFileSync(`${CERT_DIR}/fullchain.pem`)
 }, app);
-
-const ORIGIN: string = process.env.NODE_ENV === 'production' ? process.env.URL as string : "https://localhost";
 
 /**
  * True when a connection request has no Origin header (same-site requests often have none) or comes from this application's own origin.
