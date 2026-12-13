@@ -2,6 +2,7 @@ import { createContext, type ReactElement, type ReactNode, useCallback, useEffec
 import { session, socket } from "../socket-client";
 import { useMultiplex } from "../hooks";
 import { loadInitialData, resetChat, saveUser } from "../clientApplication/stores/chatStore";
+import { cancelSessionCookieRemoval, removeSessionCookie, resumeSessionCookieRemoval } from "../clientApplication/services/sessionCookieRemoval";
 import type { ActionState, Namespace, ChatUser } from "../types";
 import { ERROR_CODE_SESSION_INVALID, NAMESPACES, SERVER_ERROR, SESSION_ENDPOINT, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../serverApplication/utils/constants";
 
@@ -14,14 +15,6 @@ export interface SocketContextProvider {
     logout: () => void;
     connect: (username: string, password: string) => Promise<void>;
     updateUser: (updatedUser: ChatUser) => Promise<ActionState>;
-}
-
-/**
- * Asks the server to end the session and remove the session cookie, which only the server can do (scripts cannot touch an httpOnly cookie).
- * Not needed when the cookie belongs to a session that someone else replaced, or when the server already refused it.
- */
-function removeSessionCookie(): void {
-    fetch(SESSION_ENDPOINT, { method: "DELETE" }).catch((error: unknown) => console.log(error));
 }
 
 export const SocketContext = createContext<SocketContextProvider | undefined>(undefined);
@@ -92,7 +85,10 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
 
         connecting.current = true;
         setErrorMessage('');
+        let removalPending: boolean = false;
+        let signedIn: boolean = false;
         try {
+            removalPending = await cancelSessionCookieRemoval();        // A retry of an earlier sign out must not end the new session
             const response: Response = await fetch(SESSION_ENDPOINT, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -106,12 +102,16 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
                 return;
             }
 
+            signedIn = true;
             session.active = true;
             socket.connect();
         } catch (error) {
             console.log(error);
             setErrorMessage("Could not reach the server. Check your connection and try again.");
         } finally {
+            if (removalPending && !signedIn) {
+                removeSessionCookie();          // The old cookie is still there
+            }
             connecting.current = false;
         }
     }, []);
@@ -229,6 +229,8 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         socket.on(SERVER_ERROR, onServerError)
         socket.on(SESSION_REPLACED, onSessionReplaced);
         socket.io.on("reconnect", onReconnect);     // Manager event
+
+        resumeSessionCookieRemoval();               // A sign out that the server never got
 
         if (session.active && !socket.connected) {
             socket.connect();               // The browser sends the session cookie; the server refuses it if it is no longer valid

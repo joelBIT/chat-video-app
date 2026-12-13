@@ -256,11 +256,12 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
 
         onCallEnded();
 
+        // Every socket, also one that is not connected right now: it is still active, and would reconnect by itself when the network is back.
         multiplexSockets.forEach((socket: Socket) => {
-            if (socket.connected) {
-                socket.disconnect();
-            }
+            socket.disconnect();
+            socket.sendBuffer = [];             // What was emitted while offline must not be sent after the next sign in
         });
+        dmDroppedRef.current = false;
     }, [onCallEnded]);
 
     /**
