@@ -53,4 +53,11 @@
             margin-right: 1rem;
         }
     }
+
+    & .read-only__text {
+        font-family: LINE Seed JP, sans-serif;
+        color: var(--color-white);
+        font-size: 1rem;
+        padding: 1rem;
+    }
 }
