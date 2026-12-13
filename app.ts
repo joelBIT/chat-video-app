@@ -47,8 +47,9 @@ if (proxyHops > 0) {
 }
 
 app.use(express.static(import.meta.dirname + "/dist/"));
+// JSON only, which is all the client sends. Do not add a parser for form posts: another site can submit a form to this server and so sign a
+// visitor in to an account of its choice (login CSRF). It cannot send JSON, because the browser asks this server for permission first (CORS).
 app.use(express.json());
-app.use(express.urlencoded({ extended: true}));
 
 app.use(REGISTER_ENDPOINT, userRouter);
 app.use(SESSION_ENDPOINT, sessionRouter);
