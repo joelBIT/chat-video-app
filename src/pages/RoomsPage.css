@@ -97,7 +97,20 @@
 /* Last in the file on purpose: it has the same specificity as the mobile rules that show these panels, so it must come after them. */
 #roomsPage:has(.inCall-lock-room) {
     & #namespaceMenu,
-    & #conversationList {
+    & #conversationList,
+    & #mobileHeader {
         display: none;
+    }
+}
+
+@media (max-width: 1050px) {
+    #roomsPage:has(.inCall-lock-room) {
+        & #conversationChat {
+            justify-content: flex-end;
+
+            & #conversationHeader {
+                display: none;
+            }
+        }
     }
 }
