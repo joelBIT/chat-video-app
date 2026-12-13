@@ -8,9 +8,10 @@ import { ANSWER_RESPONSE, CHAT_MESSAGE, DENY_CALL, END_CALL, MISSED_MESSAGES, NA
     NEW_OFFER_CANCELLED, PRIVATE_MESSAGE, RECEIVED_ICE_CANDIDATE_FROM_SERVER, 
     UPDATE_CUSTOM_GAME_ROOM, UPDATE_ROOMS, USER_JOINED, USER_LEFT } from "../serverApplication/utils/constants";
 import { CallRejectedError } from "../serverApplication/errors/CallRejectedError";
+import { retryWhenRefused } from "../clientApplication/services/namespaceRetry";
 
 export interface MultiplexContextProvider {
-    connectMultiplexSockets: (namespaces: Namespace[]) => void;
+    connectMultiplexSockets: (namespaces: Namespace[], onSessionInvalid: (message: string) => void) => void;
     callError: string;                      // Shown to the user when a call could not be started or answered
     incomingCall: boolean;
     activeCall: boolean;
@@ -48,6 +49,7 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     const [remoteUsername, setRemoteUsername] = useState<string>('');
     const [callError, setCallError] = useState<string>('');
     const dmDroppedRef = useRef<boolean>(false);        // The DM socket dropped unexpectedly and the server may still hold this user's call
+    const cancelRetriesRef = useRef<(() => void)[]>([]);
 
     /**
      * Cleans up the call on this client, whoever ended it.
@@ -203,9 +205,10 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     /**
      * Create a connected socket (for multiplexing) for the supplied namespace.
      */
-    const createMultiplexSocket = useCallback((namespace: Namespace): Socket => {
+    const createMultiplexSocket = useCallback((namespace: Namespace, onSessionInvalid: (message: string) => void): Socket => {
         // No credentials are passed: the namespace socket shares the connection of the main socket, and the browser sends the session cookie with it.
         const socket = io(namespace.endpoint);
+        cancelRetriesRef.current.push(retryWhenRefused(socket, onSessionInvalid));
         socket.connect();
         socket.on(CHAT_MESSAGE, (message: Message) => saveMessage(message, namespace.id));          // A closure per socket
         socket.on(PRIVATE_MESSAGE, (message: Message) => saveConversationMessage(message));
@@ -232,14 +235,16 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     /**
      * A multiplex socket is created for each namespace.
      */
-    const connectMultiplexSockets = useCallback((namespaces: Namespace[]): void => {
+    const connectMultiplexSockets = useCallback((namespaces: Namespace[], onSessionInvalid: (message: string) => void): void => {
         if (multiplexSockets.length === 0) {
             namespaces.forEach((namespace: Namespace) => {
-                multiplexSockets[namespace.id] = createMultiplexSocket(namespace);      // Indexed by namespace ID, not by list position
+                multiplexSockets[namespace.id] = createMultiplexSocket(namespace, onSessionInvalid);      // Indexed by namespace ID, not by list position
             });
         } else {
             multiplexSockets.forEach((socket: Socket) => {
-                socket.connect();
+                if (!socket.active) {           // An active one is connected, or on its way: a second request would be a duplicate
+                    socket.connect();
+                }
             });
         }
     }, [createMultiplexSocket]);
@@ -255,6 +260,7 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
         }
 
         onCallEnded();
+        cancelRetriesRef.current.forEach((cancel: () => void) => cancel());
 
         // Every socket, also one that is not connected right now: it is still active, and would reconnect by itself when the network is back.
         multiplexSockets.forEach((socket: Socket) => {

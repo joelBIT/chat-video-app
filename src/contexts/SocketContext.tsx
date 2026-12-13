@@ -67,6 +67,15 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
     }, [updateReady, disconnectMultiplexSockets]);
 
     /**
+     * A namespace refused the session. The session ends in this tab, but the cookie is left alone: if the session was replaced, the cookie
+     * belongs to the newer sign in.
+     */
+    const onNamespaceSessionInvalid = useCallback((message: string): void => {
+        clearLocalSession();
+        setErrorMessage(message);
+    }, [clearLocalSession]);
+
+    /**
      * The user signs out: the session ends here and on the server, and the session cookie is removed.
      */
     const logout = useCallback((): void => {
@@ -160,7 +169,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
             session.active = true;
 
             loadInitialData(namespaces, user, members);         // One update: users, signed-in user, namespaces and the selection together
-            connectMultiplexSockets(namespaces);
+            connectMultiplexSockets(namespaces, onNamespaceSessionInvalid);
 
             setErrorMessage('');
             updateReady(true);
@@ -248,7 +257,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
             socket.off(SESSION_REPLACED, onSessionReplaced);
             socket.io.off("reconnect", onReconnect);
         };
-    }, [clearLocalSession, connectMultiplexSockets, updateReady]);
+    }, [clearLocalSession, connectMultiplexSockets, onNamespaceSessionInvalid, updateReady]);
 
     const isReconnecting: boolean = isReady && !isConnected;
 
