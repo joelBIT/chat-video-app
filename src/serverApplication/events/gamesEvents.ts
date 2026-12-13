@@ -4,7 +4,7 @@ import { addUserToRoom, isCorrectPassword, isMember, removeUserFromRoom, roomFor
 import type { ActionState, Room } from "../../types";
 import type { ISocket } from "../interfaces";
 import { CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, isCommonRoom, LEAVE_ROOM, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_ID_GAMES, UPDATE_CUSTOM_GAME_ROOM, UPDATE_ROOMS, USER_JOINED, USER_LEFT } from "../utils/constants";
-import { getRoomByID, saveRoom } from "../dao/roomDAO";
+import { deleteRoom, getRoomByID, saveRoom } from "../dao/roomDAO";
 import { getMessagesByRoomId, saveMessage } from "../dao/messageDAO";
 import { buildMessage, getClientId } from "../utils/messages";
 import { forgiveRoomCreation, isRoomCreationBlocked, recordRoomCreation, isLockedOut, isMembershipChangeBlocked, recordMembershipChange, recordPasswordAttempt, recordPasswordSuccess } from "../utils/rateLimit";
@@ -41,7 +41,14 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
                 // The namespace is forced; the client cannot create rooms elsewhere.
                 const persistedRoom: Room = await saveRoom({ ...room, namespaceId: NAMESPACE_ID_GAMES }, password);
                 isSaved = true;
-                await addUserToRoom(userID, persistedRoom.name);        // The creator is the first member
+                try {
+                    await addUserToRoom(userID, persistedRoom.name);    // The creator is the first member
+                } catch (error) {
+                    // A room without its creator would be left behind, owned by nobody and with the name taken. Undo it, so that the user can try again.
+                    await deleteRoom(persistedRoom.id).catch((deleteError: unknown) => console.log(deleteError));
+                    isSaved = false;
+                    throw error;
+                }
                 persistedRoom.members = [userID];
 
                 // Everyone gets the new room, but only the creator is told who its member is (the members of a private room are hidden).
@@ -114,6 +121,12 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
                     return reply({ success: false, message: "You joined and left too many rooms. Try again in a minute." });
                 }
 
+                if (!isRoomMember) {
+                    // First, before anything is sent or joined: if the membership cannot be saved, the user must not receive the room or its messages.
+                    recordMembershipChange(userID);
+                    await addUserToRoom(userID, room.name);
+                }
+
                 if (!isCommonRoom(room.name) && !isRoomMember) {
                     room.history = await getMessagesByRoomId(roomID);       // Password already verified above
                     io.of(NAMESPACE_GAMES_ENDPOINT).to(socket.id).emit(UPDATE_CUSTOM_GAME_ROOM, room);
@@ -122,8 +135,6 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
                 socket.join(roomID);            // Also for a member: a new connection must receive the messages of its rooms
                 if (!isRoomMember) {
                     // Only a real change is announced. Choosing a room one is already in must not make every client receive an event.
-                    recordMembershipChange(userID);
-                    await addUserToRoom(userID, room.name);
                     announce(io, socket, USER_JOINED, room, userID);
                 }
                 reply({ success: true, message: "Joined room." });

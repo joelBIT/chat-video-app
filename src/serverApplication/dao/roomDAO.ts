@@ -27,6 +27,14 @@ export async function saveRoom(room: Room, password: string): Promise<Room> {
 }
 
 /**
+ * Deletes a room (found by ID). Used to undo the creation of a room whose creator could not be added to it.
+ */
+export async function deleteRoom(roomID: string): Promise<void> {
+    assertString(roomID, "roomID");
+    await RoomSchema.deleteOne({ _id: roomID });
+}
+
+/**
  * Adds a user to a room (found by name). Atomic: $addToSet cannot lose a member that is added at the same moment, and it never
  * adds the same user twice.
  *

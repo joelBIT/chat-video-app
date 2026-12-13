@@ -46,6 +46,14 @@ export async function findUserById(userID: string): Promise<ChatUser> {
     return mapDatabaseUser(user);
 }
 
+/**
+ * Deletes a user. Used to undo a registration that could not be completed.
+ */
+export async function deleteUser(userID: string): Promise<void> {
+    assertString(userID, "userID");
+    await User.deleteOne({ _id: userID });
+}
+
 export async function usernameExists(username: string): Promise<boolean> {
     assertString(username, "username");
     return (await User.exists({ username }).collation(USERNAME_COLLATION)) !== null;      // Ignores case, like the unique index

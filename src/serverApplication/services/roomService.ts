@@ -39,26 +39,20 @@ export async function isMember(userID: string, roomID: string): Promise<boolean>
 
 /**
  * Add a user to a room. Adding a user that is already a member changes nothing.
+ * Throws if the user could not be added (a database error, or a room that does not exist): the caller must not go on as if the user was a
+ * member, and decides what to tell the user.
  */
 export async function addUserToRoom(userID: string, roomName: string): Promise<void> {
-    try {
-        if (!(await addRoomMember(roomName, userID))) {
-            console.log(`Could not add user ${userID} to room ${roomName}: the room does not exist.`);
-        }
-    } catch (error) {
-        console.log(error);
+    if (!(await addRoomMember(roomName, userID))) {
+        throw new Error(`Could not add user ${userID} to room ${roomName}: the room does not exist.`);
     }
 }
 
 /**
- * Remove a user from a room. Removing a user that is not a member changes nothing.
+ * Remove a user from a room. Removing a user that is not a member changes nothing. Throws if the removal failed (a database error).
  */
 export async function removeUserFromRoom(userID: string, roomID: string): Promise<void> {
-    try {
-        await removeRoomMember(roomID, userID);
-    } catch (error) {
-        console.log(error);
-    }
+    await removeRoomMember(roomID, userID);
 }
 
 /**
