@@ -399,6 +399,11 @@ export function addUserToRoom(roomID: string, userID: string, namespaceID: numbe
 
 export function removeUserFromRoom(roomID: string, userID: string, namespaceID: number): void {
     chatStore.setState((state: ChatState) => updateRoom(state, namespaceID, roomID, (room: Room) => {
+        // The signed-in user left a private room: its members and messages are only for members. The server sends both again on rejoining.
+        if (room.private && userID === state.currentUserId) {
+            return { ...room, members: [], history: [] };
+        }
+
         return room.members.includes(userID) ? { ...room, members: room.members.filter((memberID: string) => memberID !== userID) } : room;
     }));
 }
