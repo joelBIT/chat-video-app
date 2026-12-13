@@ -45,6 +45,7 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
     const [activeCall, setActiveCall] = useState<boolean>(false);
     const [isAnswering, setIsAnswering] = useState<boolean>(false);
     const answeringFromRef = useRef<string>('');        // The caller being answered. A ref, because the socket handlers cannot read fresh state
+    const callingRef = useRef<string>('');              // The user being called, until the call is answered or given up. A ref for the same reason
     const [offers, setOffers] = useState<Offer[]>([]);
     const [remoteUsername, setRemoteUsername] = useState<string>('');
     const [callError, setCallError] = useState<string>('');
@@ -110,6 +111,17 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
      * You received an offer for a WebRTC call. You then choose if you want to answer the call or deny it.
      */
     const onNewOfferAwaiting = useCallback((offer: Offer): void => {
+        // The server only lets this through while it holds no offer of this user: a call that is still being placed (typically waiting for
+        // the camera/microphone prompt) cannot succeed any more. Give it up, so it cannot disturb the state of the incoming call.
+        const callee: string = callingRef.current;
+        if (callee) {
+            callingRef.current = '';
+            closeVideoCall();                   // The pending call() is now stale: it ends silently and releases its camera/microphone
+            multiplexSockets[NAMESPACE_ID_DM].emit(NEW_OFFER_CANCELLED, callee);        // In case the offer is on its way to the server
+            setIsCalling(false);
+            setCallError(`Your call to ${callee} was cancelled because ${offer.offererUserName} is calling you.`);
+        }
+
         setIncomingCall(true);
         setOffers((current: Offer[]) => [...current, offer]);       // The handler is registered once: it must not read the offers of a render
         setRemoteUsername(offer.offererUserName);
@@ -181,6 +193,13 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
         setConnectionFailedHandler(onConnectionFailed);
         return () => setConnectionFailedHandler(null);
     }, [onConnectionFailed]);
+
+    // However the outgoing call stopped ringing (answered, declined, cancelled, failed), there is no longer one to give up.
+    useEffect(() => {
+        if (!isCalling || activeCall) {
+            callingRef.current = '';
+        }
+    }, [isCalling, activeCall]);
 
     // An unanswered call is withdrawn after RING_TIMEOUT_MS. The timer exists only while this client is calling and the call has not
     // been answered, so any answer, denial or hangup (which change these values) stops it.
@@ -330,6 +349,7 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
         setCallError('');
         setRemoteUsername(calleeUsername);
         setIsCalling(true);
+        callingRef.current = calleeUsername;
 
         call(callerUsername, calleeUsername, video).catch((error: unknown) => {
             console.log(error);             // call() has already released the media devices
