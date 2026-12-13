@@ -209,6 +209,34 @@ export function recordLoginSuccess(ip: string, username: string): void {
 
 
 
+/************
+* Messages  *
+************/
+
+// Every message is stored permanently, so what a user can send is limited per user (not per socket or namespace, see limitEvents): bursts,
+// an hour of steady sending, and a day. The daily budget is what bounds how much one account can make the database grow.
+const messageLimiters = [
+    createRateLimiter(10, 10_000),
+    createRateLimiter(600, 60 * 60_000),
+    createRateLimiter(2000, 24 * 60 * 60_000)
+];
+
+/**
+ * Counts a message, unless the user has used up one of the budgets. Call it BEFORE the message is saved. A refused message does not count.
+ *
+ * @returns     false if the message must not be accepted
+ */
+export function recordMessageAttempt(userID: string): boolean {
+    if (messageLimiters.some((limiter) => limiter.isLimited(userID))) {
+        return false;
+    }
+
+    messageLimiters.forEach((limiter) => limiter.hit(userID));
+    return true;
+}
+
+
+
 /*************
 * Registration *
 *************/

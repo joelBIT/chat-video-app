@@ -7,7 +7,7 @@ import { CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, isCommonRoom, LEAVE_ROOM, MAX_R
 import { deleteRoom, getRoomByID, saveRoom } from "../dao/roomDAO";
 import { getMessagesByRoomId, saveMessage } from "../dao/messageDAO";
 import { buildMessage, getClientId } from "../utils/messages";
-import { forgiveRoomCreation, isRoomCreationBlocked, recordRoomCreation, isLockedOut, isMembershipChangeBlocked, recordMembershipChange, recordPasswordAttempt, recordPasswordSuccess } from "../utils/rateLimit";
+import { forgiveRoomCreation, isRoomCreationBlocked, recordRoomCreation, isLockedOut, isMembershipChangeBlocked, recordMembershipChange, recordPasswordAttempt, recordPasswordSuccess, recordMessageAttempt } from "../utils/rateLimit";
 import { safeOn, sendAck } from "../utils/safeSocket";
 import { AppError } from "../errors/AppError";
 
@@ -76,6 +76,10 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
             }
             if (!socket.rooms.has(trusted.to)) {
                 return sendAck(ackCallback, false, "You are not in this room.");
+            }
+
+            if (!recordMessageAttempt(userID)) {
+                return sendAck(ackCallback, false, "You have sent too many messages. Try again later.");
             }
 
             try {

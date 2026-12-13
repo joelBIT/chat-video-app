@@ -6,6 +6,7 @@ import { getRoomByID } from "../dao/roomDAO";
 import { isAdmin } from "../dao/userDAO";
 import { buildMessage, getClientId } from "../utils/messages";
 import { safeOn, sendAck } from "../utils/safeSocket";
+import { recordMessageAttempt } from "../utils/rateLimit";
 
 /**
  * Initialize events that are specific to the "Home" namespace.
@@ -48,6 +49,10 @@ export async function initializeHomeEvents(io: Server): Promise<void> {
             }
             if (!socket.rooms.has(trusted.to)) {            // Must be in the room it writes to
                 return sendAck(ackCallback, false, "You are not in this room.");
+            }
+
+            if (!recordMessageAttempt(userID)) {
+                return sendAck(ackCallback, false, "You have sent too many messages. Try again later.");
             }
 
             try {

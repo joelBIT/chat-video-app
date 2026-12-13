@@ -7,6 +7,7 @@ import { saveMessage } from "../dao/messageDAO";
 import { buildMessage, getClientId } from "../utils/messages";
 import { findUserById } from "../dao/userDAO";
 import { safeOn, sendAck } from "../utils/safeSocket";
+import { recordMessageAttempt } from "../utils/rateLimit";
 
 /**
  * Initialize events that are specific to the "DMs" namespace (id 1).
@@ -55,6 +56,10 @@ export async function initializeDmEvents(io: Server): Promise<void> {
             }
             if (trusted.to === userID) {
                 return sendAck(ackCallback, false, "You cannot send a message to yourself.");
+            }
+
+            if (!recordMessageAttempt(userID)) {
+                return sendAck(ackCallback, false, "You have sent too many messages. Try again later.");
             }
 
             try {
