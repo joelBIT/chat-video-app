@@ -18,6 +18,12 @@ export interface ChatState {
     users: Record<string, ChatUser>;            // <userID, ChatUser>
     currentUserId: string;
     roomError: string;                          // Why the last join or leave of a game room failed
+    tabVisible: boolean;                        // false while the browser tab is in the background (or the window is minimized)
+}
+
+/** Whether the user can see the page now. Without a document (no browser) the page counts as visible. */
+function isDocumentVisible(): boolean {
+    return typeof document === "undefined" || document.visibilityState !== "hidden";
 }
 
 /** An empty placeholder user representing someone who is signed out. */
@@ -32,7 +38,8 @@ const initialState: ChatState = {
     lastRead: {},
     users: {},
     currentUserId: "",
-    roomError: ''
+    roomError: '',
+    tabVisible: isDocumentVisible()
 };
 
 export const chatStore = createStore<ChatState>(initialState);
@@ -65,9 +72,10 @@ export function selectCurrentUser(state: ChatState): ChatUser {
  * A message is unread if it is newer than the newest message of the room that the user has seen. A room that has not been opened yet counts
  * everything since the user was last seen (user.lastActive is when the user went offline the last time, not when the user signed in).
  * Messages written by the user are never unread. roomLastRead is the read marker of this room (state.lastRead[room.id]).
+ * The selected room has no unread messages only while the tab is visible: in a hidden tab nobody sees what arrives in it.
  */
-export function countUnread(room: Room, user: ChatUser | undefined, selectedRoomId: string, roomLastRead: number | undefined): number {
-    if (!user || room.id === selectedRoomId) {
+export function countUnread(room: Room, user: ChatUser | undefined, selectedRoomId: string, roomLastRead: number | undefined, tabVisible: boolean = true): number {
+    if (!user || (room.id === selectedRoomId && tabVisible)) {
         return 0;
     }
 
@@ -106,6 +114,14 @@ function withLastRead(state: ChatState, roomID: string, messageDate: number): Ch
     }
 
     return { ...state, lastRead: { ...state.lastRead, [roomID]: messageDate } };
+}
+
+/**
+ * Like markRoomRead, for what arrives by itself (not through something the user does): it only counts as seen while the user can see the page.
+ * In a hidden tab it stays unread, and setTabVisible marks it read when the user comes back.
+ */
+function markRoomReadIfVisible(state: ChatState, roomID: string): ChatState {
+    return state.tabVisible ? markRoomRead(state, roomID) : state;
 }
 
 /**
@@ -170,7 +186,7 @@ function isStored(room: Room, message: Message): boolean {
 /**
  * Public rooms have their own unique IDs and members always send messages to that room's ID. The namespace is the one of the socket that
  * received the message, not the namespace selected in the UI. A message that arrives in the room the user is looking at is read at once,
- * so it must not count as unread after the user leaves the room.
+ * so it must not count as unread after the user leaves the room. That holds only while the page is visible.
  */
 function withMessage(state: ChatState, message: Message, namespaceID: number): ChatState {
     const room: Room | undefined = state.namespaces.find((namespace: Namespace) => namespace.id === namespaceID)?.rooms.find((room: Room) => room.id === message.to);
@@ -179,7 +195,7 @@ function withMessage(state: ChatState, message: Message, namespaceID: number): C
     }
 
     const next: ChatState = updateRoom(state, namespaceID, room.id, (room: Room) => ({ ...room, history: [...room.history, message] }));
-    return room.id === state.selectedRoomId ? withLastRead(next, room.id, message.date) : next;
+    return room.id === state.selectedRoomId && state.tabVisible ? withLastRead(next, room.id, message.date) : next;
 }
 
 /**
@@ -212,7 +228,7 @@ function withConversationMessage(state: ChatState, message: Message): ChatState 
         rooms: existing ? namespace.rooms.map((room: Room) => room.id === otherUserID ? updated : room) : [...namespace.rooms, updated]
     }));
 
-    return otherUserID === state.selectedRoomId ? withLastRead(next, otherUserID, message.date) : next;
+    return otherUserID === state.selectedRoomId && state.tabVisible ? withLastRead(next, otherUserID, message.date) : next;
 }
 
 
@@ -243,13 +259,32 @@ export function loadInitialData(namespaces: Namespace[], user: ChatUser, members
             return next;
         }
 
-        return selectSelectedRoom(next) ? markRoomRead(next, next.selectedRoomId) : { ...next, selectedRoomId: ROOM_ID_NONE };
+        return selectSelectedRoom(next) ? markRoomReadIfVisible(next, next.selectedRoomId) : { ...next, selectedRoomId: ROOM_ID_NONE };
     });
 }
 
 /** The state of the application is reset (logout). */
 export function resetChat(): void {
-    chatStore.setState(() => initialState);
+    chatStore.setState(() => ({ ...initialState, tabVisible: isDocumentVisible() }));
+}
+
+/**
+ * The page became visible or hidden. Coming back marks the open room read: the user sees its messages now.
+ */
+export function setTabVisible(visible: boolean): void {
+    chatStore.setState((state: ChatState) => {
+        if (state.tabVisible === visible) {
+            return state;
+        }
+
+        const next: ChatState = { ...state, tabVisible: visible };
+        return visible ? markRoomRead(next, next.selectedRoomId) : next;
+    });
+}
+
+if (typeof document !== "undefined") {
+    // The store lives as long as the page does, so this listener is never removed.
+    document.addEventListener("visibilitychange", () => setTabVisible(isDocumentVisible()));
 }
 
 /**

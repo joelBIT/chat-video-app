@@ -79,8 +79,9 @@ export function useUnreadCount(room: Room): number {
     const user: ChatUser | undefined = useChatStore((state: ChatState) => state.users[state.currentUserId] as ChatUser | undefined);
     const selectedRoomID: string = useChatStore((state: ChatState) => state.selectedRoomId);
     const roomLastRead: number | undefined = useChatStore((state: ChatState) => state.lastRead[room.id] as number | undefined);
+    const tabVisible: boolean = useChatStore((state: ChatState) => state.tabVisible);
 
-    return useMemo(() => countUnread(room, user, selectedRoomID, roomLastRead), [room, user, selectedRoomID, roomLastRead]);
+    return useMemo(() => countUnread(room, user, selectedRoomID, roomLastRead, tabVisible), [room, user, selectedRoomID, roomLastRead, tabVisible]);
 }
 
 /** The game rooms (namespace "Games") that the signed-in user is a member of, and the ones that the user is not a member of. */
