@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import User, { USERNAME_COLLATION } from '../schemas/userSchema';
 import type { ChatUser } from '../../types';
 import { assertString } from '../utils/validate';
+import { AppError } from '../errors/AppError';
 
 /**
  * The fields that are read from the database for a user. A whitelist, so the password hash and the session ID are never loaded into
@@ -40,7 +41,7 @@ export async function findUserById(userID: string): Promise<ChatUser> {
     assertString(userID, "userID");
     const user = await User.findById(userID).select(USER_FIELDS);
     if (!user) {
-        throw new Error(`Could not find user with ID ${userID}`);
+        throw new AppError(`Could not find user with ID ${userID}`, 404);     // 404: lets a caller tell this from a database error
     }
 
     return mapDatabaseUser(user);
@@ -63,18 +64,8 @@ export async function usernameExists(username: string): Promise<boolean> {
  * All users as every client may see them (see toPublicUser).
  */
 export async function getAllUsers(): Promise<ChatUser[]> {
-    const mappedUsers: ChatUser[] = [];
-
-    try {
-        const users = await User.find({}).select(USER_FIELDS);
-        for (let i = 0; i < users.length; i++) {
-            mappedUsers.push(toPublicUser(mapDatabaseUser(users[i])));
-        }
-    } catch (error) {
-        console.log(error);
-    }
-
-    return mappedUsers;
+    const users = await User.find({}).select(USER_FIELDS);
+    return users.map((user) => toPublicUser(mapDatabaseUser(user)));
 }
 
 /**
