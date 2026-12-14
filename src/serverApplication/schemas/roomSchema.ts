@@ -25,8 +25,7 @@ export const roomSchema = new mongoose.Schema({
         type: String,
         required: [false, "A private room has a password"],
         default: ""
-    },
-    members: [String]                  // A member string is a user ID
+    }                                   // The members are in membershipSchema
 });
 
 // Unique, ignoring case. Older databases also still have the case-sensitive index (name_1), which does no harm. This index cannot be built

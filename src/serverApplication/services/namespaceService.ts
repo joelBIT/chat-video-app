@@ -4,6 +4,7 @@ import { findUserById } from "../dao/userDAO";
 import { AppError } from "../errors/AppError";
 import { getConversationsByUserID } from "../dao/messageDAO";
 import { findNamespaceById } from "../dao/namespaceDAO";
+import { withMembers } from "../dao/membershipDAO";
 import { roomForUser } from "./roomService";
 
 /**
@@ -44,7 +45,7 @@ export async function getDataForUser(userID: string): Promise<Namespace[]> {
     }
 
     const gamesNamespace: Namespace = await findNamespaceById(NAMESPACE_ID_GAMES);
-    gamesNamespace.rooms = gamesNamespace.rooms.map((room: Room) => roomForUser(room, userID));     // Members of private rooms are hidden from non-members
+    gamesNamespace.rooms = (await withMembers(gamesNamespace.rooms)).map((room: Room) => roomForUser(room, userID));     // Members of private rooms are hidden from non-members
 
     return [homeNamespace, dmNamespace, gamesNamespace];
 }

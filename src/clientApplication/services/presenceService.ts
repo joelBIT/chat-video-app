@@ -1,6 +1,6 @@
 import { socket } from "../../socket-client";
 import { chatStore, saveUsers, selectSelectedRoom, type ChatState } from "../stores/chatStore";
-import { NAMESPACE_ID_DM, NAMESPACES, WATCH_USERS } from "../../serverApplication/utils/constants";
+import { isCommonRoom, NAMESPACE_ID_DM, NAMESPACES, WATCH_USERS } from "../../serverApplication/utils/constants";
 import type { ChatUser, Namespace } from "../../types";
 
 const SEND_DELAY_MS = 200;          // Collects quick changes (clicking through rooms) into one request
@@ -8,7 +8,8 @@ const RETRY_MS = 5_000;
 
 /** The users whose status this client can show: the members of the open room and the other users of the conversations. */
 function visibleUsers(state: ChatState): string[] {
-    const ids = new Set<string>(selectSelectedRoom(state)?.members);
+    const room = selectSelectedRoom(state);
+    const ids = new Set<string>(room && isCommonRoom(room.name) ? Object.keys(state.users) : room?.members);       // Everybody is in a common room
     state.namespaces.find((namespace: Namespace) => namespace.id === NAMESPACE_ID_DM)?.rooms.forEach((room) => ids.add(room.id));
     ids.delete(state.currentUserId);            // The server always tells a user about itself
 

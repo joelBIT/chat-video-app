@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { chatStore, countUnread, NO_ROOMS, selectCurrentUser, selectSelectedRoom, selectSelectedRooms, type ChatState } from "../clientApplication/stores/chatStore";
-import { NAMESPACE_ID_GAMES } from "../serverApplication/utils/constants";
+import { isCommonRoom, NAMESPACE_ID_GAMES } from "../serverApplication/utils/constants";
 import type { ChatUser, Message, Namespace, Room } from "../types";
 
 const NO_USERS: ChatUser[] = [];
@@ -47,18 +47,22 @@ export function useRoomError(): string {
  */
 export function useRoomParticipants(): ChatUser[] {
     const members: string[] | undefined = useChatStore((state: ChatState) => selectSelectedRoom(state)?.members);
+    const isCommon: boolean = useChatStore((state: ChatState) => isCommonRoom(selectSelectedRoom(state)?.name ?? ""));
     const users: Record<string, ChatUser> = useChatStore((state: ChatState) => state.users);
 
     return useMemo(() => {
         if (!members) {
             return NO_USERS;
         }
+        if (isCommon) {
+            return Object.values(users);        // Everybody is a member, so no list is kept
+        }
 
         return members.flatMap((memberID: string) => {
             const member: ChatUser | undefined = users[memberID];
             return member ? [member] : [];                  // A member that is not known to this client (yet) is skipped
         });
-    }, [members, users]);
+    }, [members, users, isCommon]);
 }
 
 export function useUserById(userID: string): ChatUser | undefined {
@@ -90,8 +94,8 @@ export function useGameRooms(): { memberRooms: Room[], otherRooms: Room[] } {
     const userID: string = useChatStore((state: ChatState) => state.currentUserId);
 
     return useMemo(() => ({
-        memberRooms: rooms.filter((room: Room) => room.members.includes(userID)),
-        otherRooms: rooms.filter((room: Room) => !room.members.includes(userID))
+        memberRooms: rooms.filter((room: Room) => isCommonRoom(room.name) || room.members.includes(userID)),
+        otherRooms: rooms.filter((room: Room) => !isCommonRoom(room.name) && !room.members.includes(userID))
     }), [rooms, userID]);
 }
 

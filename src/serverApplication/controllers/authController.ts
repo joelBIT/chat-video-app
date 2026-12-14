@@ -1,9 +1,8 @@
 import express from 'express';
 import mongoose from 'mongoose';
-import { addUserToCommonRooms, announceNewUser } from '../services/userService';
+import { announceNewUser } from '../services/userService';
 import { AppError } from '../errors/AppError';
-import { createUser, deleteUser, usernameExists } from '../dao/userDAO';
-import { removeMemberFromAllRooms } from '../dao/roomDAO';
+import { createUser, usernameExists } from '../dao/userDAO';
 import { clientKey, recordRegistration } from '../utils/rateLimit';
 
 /**
@@ -22,14 +21,6 @@ export async function registerUser(req: express.Request, res: express.Response, 
         }
 
         const newUser = await createUser({ username, password });
-        try {
-            await addUserToCommonRooms(newUser.id);
-        } catch (error) {
-            // A user who is in none of the rooms could sign in but not use the chat, and the name would be taken. Undo the registration.
-            await removeMemberFromAllRooms(newUser.id).catch((removeError: unknown) => console.log(removeError));
-            await deleteUser(newUser.id).catch((deleteError: unknown) => console.log(deleteError));
-            throw error;
-        }
         recordRegistration(clientKey(req.ip));
         await announceNewUser(req.app.get("io"), newUser.id);        // Never fails: the registration is done either way
 

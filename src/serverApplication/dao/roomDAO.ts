@@ -34,41 +34,6 @@ export async function deleteRoom(roomID: string): Promise<void> {
     await RoomSchema.deleteOne({ _id: roomID });
 }
 
-/**
- * Adds a user to a room (found by name). Atomic: $addToSet cannot lose a member that is added at the same moment, and it never
- * adds the same user twice.
- *
- * @returns     false if the room does not exist
- */
-export async function addRoomMember(roomName: string, userID: string): Promise<boolean> {
-    assertString(roomName, "roomName");
-    assertString(userID, "userID");
-    const result = await RoomSchema.updateOne({ name: roomName }, { $addToSet: { members: userID } });
-
-    return result.matchedCount > 0;
-}
-
-/**
- * Removes a user from a room (found by ID). Atomic, like addRoomMember.
- *
- * @returns     false if the room does not exist
- */
-export async function removeRoomMember(roomID: string, userID: string): Promise<boolean> {
-    assertString(roomID, "roomID");
-    assertString(userID, "userID");
-    const result = await RoomSchema.updateOne({ _id: roomID }, { $pull: { members: userID } });
-
-    return result.matchedCount > 0;
-}
-
-/**
- * Removes a user from every room. Used to undo a registration that could not be completed.
- */
-export async function removeMemberFromAllRooms(userID: string): Promise<void> {
-    assertString(userID, "userID");
-    await RoomSchema.updateMany({ members: userID }, { $pull: { members: userID } });
-}
-
 export async function getRoomByID(roomID: string): Promise<Room> {
     assertString(roomID, "roomID");
     const room: Room | null = await RoomSchema.findById(roomID);
@@ -105,7 +70,7 @@ function mapDatabaseRoom(room: any): Room {
         name: room.name,
         namespaceId: room.namespaceId,
         private: room.private,
-        members: room.members,
+        members: [],            // Stored separately, see membershipDAO
         history: []
     }
 }

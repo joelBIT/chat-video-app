@@ -2,7 +2,7 @@ import { createContext, type ReactElement, type ReactNode, useCallback, useMemo,
 import type { Message, Room, ChatUser, ActionState } from "../types";
 import { multiplexSockets } from "../socket-client";
 import { chatStore, clearSelectedRoom, saveRoom, selectNamespace, selectRoom, selectSelectedRoom, setRoomError } from "../clientApplication/stores/chatStore";
-import { CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, LEAVE_ROOM, NAMESPACE_ID_DM, NAMESPACE_ID_GAMES, PRIVATE_MESSAGE } from "../serverApplication/utils/constants";
+import { isCommonRoom, CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, LEAVE_ROOM, NAMESPACE_ID_DM, NAMESPACE_ID_GAMES, PRIVATE_MESSAGE } from "../serverApplication/utils/constants";
 
 /**
  * The actions of the chat. What they act on (the selected room, its participants, the last room error) is not in this context: it is read
@@ -72,7 +72,7 @@ export function RoomProvider({ children }: { children: ReactNode }): ReactElemen
 
         setRoomError('');
         if (room.namespaceId !== NAMESPACE_ID_DM) {                 // The DM socket has no handler for it: a conversation needs no joining
-            if (room.namespaceId === NAMESPACE_ID_GAMES && !room.members.includes(state.currentUserId)) {
+            if (room.namespaceId === NAMESPACE_ID_GAMES && !isCommonRoom(room.name) && !room.members.includes(state.currentUserId)) {
                 void joinPublicRoom(room);          // The server may refuse a new member
             } else {
                 multiplexSockets[room.namespaceId].emit(CHANGE_ROOM, room.id);

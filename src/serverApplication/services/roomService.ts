@@ -1,5 +1,7 @@
 import type { Room } from "../../types";
-import { addRoomMember, getHashedPasswordForRoomName, getRoomByID, removeRoomMember } from "../dao/roomDAO";
+import { getHashedPasswordForRoomName } from "../dao/roomDAO";
+import { addMembership, membershipExists, removeMembership } from "../dao/membershipDAO";
+import { isCommonRoom } from "../utils/constants";
 import { PasswordManager } from "../utils/passwordManager";
 
 /**
@@ -18,39 +20,24 @@ export function roomForUser(room: Room, userID: string | null): Room {
 }
 
 /**
- * @returns     true if userID is member of room with ID roomID
+ * @returns     true if the user is a member of the room. Everybody is a member of the common rooms. Throws on a database error.
  */
-export async function isMember(userID: string, roomID: string): Promise<boolean> {
-    let isMember: boolean = false;
-
-    try {
-        const room: Room = await getRoomByID(roomID);
-        if (room.id === roomID && room.members.includes(userID)) {
-            isMember = true;
-        }
-    } catch (error) {
-        console.log(error);
-    }
-
-    return isMember;
+export async function isMember(userID: string, room: Room): Promise<boolean> {
+    return isCommonRoom(room.name) || await membershipExists(room.id, userID);
 }
 
 /**
  * Add a user to a room. Adding a user that is already a member changes nothing.
- * Throws if the user could not be added (a database error, or a room that does not exist): the caller must not go on as if the user was a
- * member, and decides what to tell the user.
  */
-export async function addUserToRoom(userID: string, roomName: string): Promise<void> {
-    if (!(await addRoomMember(roomName, userID))) {
-        throw new Error(`Could not add user ${userID} to room ${roomName}: the room does not exist.`);
-    }
+export async function addUserToRoom(userID: string, roomID: string): Promise<void> {
+    await addMembership(roomID, userID);
 }
 
 /**
  * Remove a user from a room. Removing a user that is not a member changes nothing. Throws if the removal failed (a database error).
  */
 export async function removeUserFromRoom(userID: string, roomID: string): Promise<void> {
-    await removeRoomMember(roomID, userID);
+    await removeMembership(roomID, userID);
 }
 
 export async function isCorrectPassword(roomName: string, password: string): Promise<boolean> {

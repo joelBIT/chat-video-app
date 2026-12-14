@@ -5,6 +5,7 @@ import type { ISocket } from "../interfaces";
 import { isCommonRoom, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, NAMESPACE_ID_DM, 
     NAMESPACE_ID_GAMES, NAMESPACE_ID_HOME, MISSED_MESSAGES } from "../utils/constants";
 import { getMessagesSince } from "../dao/messageDAO";
+import { findRoomIdsOfUser } from "../dao/membershipDAO";
 import { missedSince } from "../utils/snapshots";
 import { createDatabaseCollections } from "../utils/database";
 
@@ -39,8 +40,9 @@ export async function initializeCommonEvents(io: Server): Promise<void> {
 
             try {
                 const rooms: Room[] = await getRoomsInNamespace(id);
+                const memberOf: Set<string> = await findRoomIdsOfUser(userID);
                 const joined: string[] = rooms
-                    .filter((room: Room) => isCommonRoom(room.name) || room.members.includes(userID))
+                    .filter((room: Room) => isCommonRoom(room.name) || memberOf.has(room.id))
                     .map((room: Room) => room.id);
                 socket.join(joined);
                 socket.data.joinedRooms = joined;

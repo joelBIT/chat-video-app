@@ -5,6 +5,8 @@ import { countConversationMessagesSince, countRoomMessagesSince, getConversation
 import { getRoomByID, getRoomsInNamespace } from "../dao/roomDAO";
 import { GET_HISTORY, GET_UNREAD, HISTORY_PAGE_SIZE, isCommonRoom, MAX_UNREAD_COUNT, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT,
     NAMESPACE_HOME_ENDPOINT, NAMESPACE_ID_DM, NAMESPACE_ID_GAMES, NAMESPACE_ID_HOME } from "../utils/constants";
+import { findRoomIdsOfUser } from "../dao/membershipDAO";
+import { isMember } from "../services/roomService";
 import { safeOn } from "../utils/safeSocket";
 
 const NAMESPACES: { endpoint: string, id: number }[] = [
@@ -13,10 +15,6 @@ const NAMESPACES: { endpoint: string, id: number }[] = [
     { endpoint: NAMESPACE_GAMES_ENDPOINT, id: NAMESPACE_ID_GAMES }
 ];
 const MAX_UNREAD_ROOMS = 500;           // Per request
-
-function mayRead(room: Room, userID: string): boolean {
-    return isCommonRoom(room.name) || room.members.includes(userID);
-}
 
 /**
  * Message history and unread counts, fetched by the client when it needs them. In the DM namespace a "room ID" is the ID of the other user,
@@ -49,7 +47,7 @@ export async function initializeHistoryEvents(io: Server): Promise<void> {
                         messages = await getConversationMessages(userID, roomID, cursor, limit);
                     } else {
                         const room: Room = await getRoomByID(roomID);
-                        if (room.namespaceId !== id || !mayRead(room, userID)) {
+                        if (room.namespaceId !== id || !(await isMember(userID, room))) {
                             return fail("You are not in this room.");
                         }
                         messages = await getRoomMessages(roomID, cursor, limit);
@@ -74,7 +72,8 @@ export async function initializeHistoryEvents(io: Server): Promise<void> {
                     .slice(0, MAX_UNREAD_ROOMS);
                 const counts: UnreadCounts = {};
                 const rooms: Room[] = id === NAMESPACE_ID_DM ? [] : await getRoomsInNamespace(id);
-                const readable = new Set<string>(rooms.filter((room: Room) => mayRead(room, userID)).map((room: Room) => room.id));
+                const joined: Set<string> = id === NAMESPACE_ID_DM ? new Set() : await findRoomIdsOfUser(userID);
+                const readable = new Set<string>(rooms.filter((room: Room) => isCommonRoom(room.name) || joined.has(room.id)).map((room: Room) => room.id));
 
                 // One at a time, so that a long list does not take every database connection
                 for (const [roomID, since] of requested) {
