@@ -154,7 +154,7 @@ async function sendInitialData(io: Server, socket: ISocket, userID: string, user
         io.except(socket.id).emit(USER_CONNECTED, toPublicUser(user));                            // Inform other clients that the user is online
     } catch (error) {
         console.log(error);
-        socket.emit(SERVER_ERROR, "Could not load your data. Please try signing in again.");
+        socket.emit(SERVER_ERROR, "Could not load your data. Please try signing in again.", true);       // true: worth trying again
         socket.disconnect();            // The disconnect handler marks the user offline again
     }
 }

@@ -6,6 +6,9 @@ import { cancelSessionCookieRemoval, removeSessionCookie, resumeSessionCookieRem
 import type { ActionState, Namespace, ChatUser } from "../types";
 import { ERROR_CODE_SESSION_INVALID, NAMESPACES, SERVER_ERROR, SESSION_ENDPOINT, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../serverApplication/utils/constants";
 
+const FIRST_RETRY_MS = 1_000;
+const MAX_RETRY_MS = 30_000;
+
 export interface SocketContextProvider {
     isConnected: boolean;
     errorMessage: string;
@@ -27,8 +30,9 @@ export const SocketContext = createContext<SocketContextProvider | undefined>(un
  * the namespaces to this client (onNamespaces function).
  *
  * A dropped connection (network blip, server restart) does not sign the user out: the pages stay as they are and a banner tells that
- * the client is reconnecting. Socket.IO retries by itself and the main socket reconnects with the session cookie. The user
- * only ends up on the sign-in page when the connection cannot come back (the server closed it, or refused the new sign-in).
+ * the client is reconnecting. Socket.IO retries by itself and the main socket reconnects with the session cookie. If the server fails
+ * temporarily while doing so, this provider tries again. The user only ends up on the sign-in page when the connection cannot come back
+ * (the server closed it, or refused the session).
  */
 export function SocketProvider({ children }: { children: ReactNode }): ReactElement {
     const [isConnected, setIsConnected] = useState<boolean>(false);
@@ -138,6 +142,22 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
     }, []);
 
     useEffect(() => {
+        // Socket.IO does not retry a connection that the server refused or closed. After a temporary server error that is done here, waiting
+        // longer after each failure. The delay starts over once the data has arrived, not merely when the socket connects.
+        let retryDelay: number = FIRST_RETRY_MS;
+        let retryTimer: ReturnType<typeof setTimeout> | undefined;
+        let retryAfterDisconnect: boolean = false;          // The server is about to close a connection that is worth trying again
+
+        function retryLater(): void {
+            clearTimeout(retryTimer);
+            retryTimer = setTimeout(() => {
+                if (session.active && !socket.active) {     // Not after a sign out, and not if something else has connected it meanwhile
+                    socket.connect();
+                }
+            }, retryDelay);
+            retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
+        }
+
         function onConnect(): void {
             startSync();                    // The server now sends the data: keep what arrives before it (see loadInitialData)
             setIsConnected(true);
@@ -152,7 +172,10 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
             setIsConnected(false);
             restartSync();                  // The namespace sockets may be back, and receiving, before this one is
 
-            if (reason === "io server disconnect" && isReadyRef.current) {
+            if (reason === "io server disconnect" && retryAfterDisconnect) {
+                retryAfterDisconnect = false;
+                retryLater();
+            } else if (reason === "io server disconnect" && isReadyRef.current) {
                 clearLocalSession();
                 setErrorMessage("The server closed your connection. Please sign in again.");
             }
@@ -169,6 +192,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
          */
         function onNamespaces(namespaces: Namespace[], user: ChatUser, members: ChatUser[]): void {
             session.active = true;
+            retryDelay = FIRST_RETRY_MS;
 
             loadInitialData(namespaces, user, members);         // One update: users, signed-in user, namespaces and the selection together
             connectMultiplexSockets(namespaces, onNamespaceSessionInvalid);
@@ -180,8 +204,8 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         /**
          * Store error message on connection error. The server refuses a connection whose session cookie is missing, expired or replaced
          * (ERROR_CODE_SESSION_INVALID): that session is over, so the stale cookie is removed too. If the server refused the connection for
-         * another reason (socket.active is false: Socket.IO does not retry by itself then), a signed-in user would stay on a page that never
-         * reconnects, so the session ends here, and the cookie stays: it may still be good.
+         * another reason (socket.active is false: Socket.IO does not retry by itself then), a user who is signed in, or whose session is being
+         * resumed, stays as they are and the connection is tried again.
          */
         function onConnectError(error: Error & { data?: { code?: string } }): void {
             if (error.data?.code === ERROR_CODE_SESSION_INVALID) {
@@ -192,16 +216,22 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
             }
 
             if (!socket.active && (isResumingRef.current || isReadyRef.current)) {
-                clearLocalSession();
+                retryLater();
             }
 
             setErrorMessage(error.message);
         }
 
         /**
-         * The server could not load the data of this user after the sign in. Clean up like a logout and show why.
+         * The server is about to close the connection, and says why. A temporary failure while reconnecting or resuming is tried again. Otherwise
+         * (a new sign in whose data could not be loaded, or an expired session) clean up like a logout and show why.
          */
-        function onServerError(message: string): void {
+        function onServerError(message: string, temporary?: boolean): void {
+            if (temporary && (isReadyRef.current || isResumingRef.current)) {
+                retryAfterDisconnect = true;
+                return;
+            }
+
             clearLocalSession();
             setErrorMessage(message);
         }
@@ -248,6 +278,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         }
 
         return () => {
+            clearTimeout(retryTimer);
             socket.off("connect", onConnect);
             socket.off(NAMESPACES, onNamespaces);
             socket.off("disconnect", onDisconnect);
