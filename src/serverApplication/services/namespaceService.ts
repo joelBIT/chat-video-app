@@ -1,21 +1,19 @@
-import type { ChatUser, Message, Namespace, Room } from "../../types";
+import type { ChatUser, Namespace, Room } from "../../types";
 import { NAMESPACE_ID_DM, NAMESPACE_ID_GAMES, NAMESPACE_ID_HOME } from "../utils/constants";
 import { findUserById } from "../dao/userDAO";
 import { AppError } from "../errors/AppError";
 import { getConversationsByUserID } from "../dao/messageDAO";
-import { getPrivateConversation } from "./messageService";
 import { findNamespaceById } from "../dao/namespaceDAO";
-import { addMessageHistoryToRooms, roomForUser } from "./roomService";
+import { roomForUser } from "./roomService";
 
 /**
- * Send back namespaces with rooms, members and message history to a client when the client connects.
+ * Send back namespaces with rooms and members (no messages, see historyEvents) to a client when the client connects.
  * The client expects all three namespaces, so a namespace that cannot be loaded fails the whole call instead of
- * returning a shorter list. So does a database error while loading a conversation. A conversation whose other user no longer exists is
+ * returning a shorter list. So does a database error while looking up the other user of a conversation. A conversation whose other user no longer exists is
  * left out (and logged).
  */
 export async function getDataForUser(userID: string): Promise<Namespace[]> {
     const homeNamespace: Namespace = await findNamespaceById(NAMESPACE_ID_HOME);
-    homeNamespace.rooms = await addMessageHistoryToRooms(homeNamespace.rooms, userID);
 
     const dmNamespace: Namespace = await findNamespaceById(NAMESPACE_ID_DM);
     dmNamespace.rooms = [];         // In DM namespace a room is a conversation
@@ -35,20 +33,18 @@ export async function getDataForUser(userID: string): Promise<Namespace[]> {
             continue;
         }
 
-        const messages: Message[] = await getPrivateConversation(userID, user.id);
         dmNamespace.rooms.push({
             id: user.id,
             name: user.username,
             namespaceId: NAMESPACE_ID_DM,
             private: true,
             members: [user.id, userID],
-            history: [...messages]
+            history: []
         });
     }
 
     const gamesNamespace: Namespace = await findNamespaceById(NAMESPACE_ID_GAMES);
-    const gamesRooms: Room[] = await addMessageHistoryToRooms(gamesNamespace.rooms, userID);        // Needs the real members to decide who may read
-    gamesNamespace.rooms = gamesRooms.map((room: Room) => roomForUser(room, userID));               // Then the members of private rooms are hidden from non-members
+    gamesNamespace.rooms = gamesNamespace.rooms.map((room: Room) => roomForUser(room, userID));     // Members of private rooms are hidden from non-members
 
     return [homeNamespace, dmNamespace, gamesNamespace];
 }

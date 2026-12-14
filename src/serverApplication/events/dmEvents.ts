@@ -1,6 +1,5 @@
 import { Server } from "socket.io";
-import { getPrivateConversation } from "../services/messageService";
-import type { Message, Room, ChatUser } from "../../types";
+import type { Room, ChatUser } from "../../types";
 import type { ISocket } from "../interfaces";
 import { CREATE_ROOM, NAMESPACE_DM_ENDPOINT, NAMESPACE_ID_DM, PRIVATE_MESSAGE } from "../utils/constants";
 import { saveMessage } from "../dao/messageDAO";
@@ -24,7 +23,7 @@ export async function initializeDmEvents(io: Server): Promise<void> {
 
         socket.join(userID);            // Personal room
 
-        // Opens a conversation for the sender only: the answer is the conversation as the sender sees it (with the history, if there is any).
+        // Opens a conversation for the sender only: the answer is the conversation as the sender sees it (its messages are fetched like any other history).
         // The recipient is NOT told. A conversation appears in the recipient's list when the first message arrives (the client creates it
         // from PRIVATE_MESSAGE), so nobody can fill another user's list with empty conversations.
         safeOn(socket, CREATE_ROOM, async (recipientID: unknown, ackCallback: unknown) => {
@@ -38,10 +37,9 @@ export async function initializeDmEvents(io: Server): Promise<void> {
                 }
 
                 const recipient: ChatUser = await findUserById(recipientID);          // The recipient must exist. The sender is the signed-in user, no lookup needed
-                const messages: Message[] = await getPrivateConversation(userID, recipient.id);
                 const members = [userID, recipient.id];
 
-                const room: Room = { id: recipient.id, name: recipient.username, namespaceId: NAMESPACE_ID_DM, private: true, members, history: [...messages] };
+                const room: Room = { id: recipient.id, name: recipient.username, namespaceId: NAMESPACE_ID_DM, private: true, members, history: [] };
                 ackCallback({ room });
             } catch (error) {
                 console.log(error);

@@ -5,7 +5,7 @@ import type { ActionState, Room } from "../../types";
 import type { ISocket } from "../interfaces";
 import { CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, isCommonRoom, LEAVE_ROOM, MAX_ROOM_PASSWORD_LENGTH, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_ID_GAMES, UPDATE_CUSTOM_GAME_ROOM, UPDATE_ROOMS, USER_JOINED, USER_LEFT } from "../utils/constants";
 import { deleteRoom, getRoomByID, saveRoom } from "../dao/roomDAO";
-import { getMessagesByRoomId, saveMessage } from "../dao/messageDAO";
+import { saveMessage } from "../dao/messageDAO";
 import { buildMessage, getClientId } from "../utils/messages";
 import { forgiveRoomCreation, isRoomCreationBlocked, recordRoomCreation, isLockedOut, isMembershipChangeBlocked, recordMembershipChange, recordPasswordAttempt, recordPasswordSuccess, recordMessageAttempt } from "../utils/rateLimit";
 import { safeOn, sendAck } from "../utils/safeSocket";
@@ -136,7 +136,6 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
                 }
 
                 if (!isCommonRoom(room.name) && !isRoomMember) {
-                    room.history = await getMessagesByRoomId(roomID);       // Password already verified above
                     io.of(NAMESPACE_GAMES_ENDPOINT).to(socket.id).emit(UPDATE_CUSTOM_GAME_ROOM, room);
                 }
 

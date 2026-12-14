@@ -10,6 +10,7 @@ import {initializeDmEvents} from "./src/serverApplication/events/dmEvents.ts";
 import {initializeGamesEvents} from "./src/serverApplication/events/gamesEvents.ts";
 import {initializeCommonEvents} from "./src/serverApplication/events/commonEvents.ts";
 import {initializeMainNamespaceEvents} from "./src/serverApplication/events/mainEvents.ts";
+import {initializeHistoryEvents} from "./src/serverApplication/events/historyEvents.ts";
 import {initializeWebRtcEvents} from "./src/serverApplication/events/webRtcEvents.ts";
 import userRouter from "./src/serverApplication/routes/userRoutes.ts";
 import sessionRouter from "./src/serverApplication/routes/sessionRoutes.ts";
@@ -148,6 +149,7 @@ export async function initializeApplication(): Promise<void> {
     await initializeHomeEvents(io);
     await initializeDmEvents(io);
     await initializeGamesEvents(io);
+    await initializeHistoryEvents(io);
     await initializeWebRtcEvents(io);
 }
 

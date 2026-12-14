@@ -26,6 +26,11 @@ export const RECEIVED_ICE_CANDIDATE_FROM_SERVER = 'receivedIceCandidateFromServe
 export const SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER = 'sendIceCandidateToSignalingServer';
 export const SESSION_REPLACED = 'session-replaced';
 export const SERVER_ERROR = 'server-error';
+export const GET_HISTORY = 'get-history';
+export const GET_UNREAD = 'get-unread';
+
+export const HISTORY_PAGE_SIZE = 50;
+export const MAX_UNREAD_COUNT = 100;            // Counting stops here
 
 // Namespace IDs can only be these.
 export const NAMESPACE_ID_NONE = -1;        // ID -1 means no namespace is selected.

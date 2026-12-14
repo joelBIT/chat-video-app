@@ -1,5 +1,5 @@
 import { type ReactElement, useRef, useState } from "react";
-import { useRoom, useSelectedRoom, useSortedMessages, useUser } from "../../hooks";
+import { useHistory, useRoom, useSelectedRoom, useSortedMessages, useUser } from "../../hooks";
 import { Message } from "..";
 import { isReadOnlyRoom, MAX_MESSAGE_LENGTH } from "../../serverApplication/utils/constants";
 import { isComposing } from "../../clientApplication/utils/keyboard";
@@ -18,6 +18,7 @@ export function RoomChat(): ReactElement {
     const { sendMessage } = useRoom();
     const selectedRoom = useSelectedRoom();
     const sortedMessages = useSortedMessages(selectedRoom?.history);
+    const history = useHistory(selectedRoom);
     const { user } = useUser();
     const isReadOnly: boolean = !!selectedRoom && isReadOnlyRoom(selectedRoom.name) && !user.admin;
 
@@ -69,6 +70,15 @@ export function RoomChat(): ReactElement {
             <section id="message-area" className="scrollable">
                 {
                     sortedMessages.map(({ key, message }) => <Message key={key} message={message}/>)
+                }
+                {/* The list is newest first, so older messages are loaded from its end */}
+                {
+                    history.error ? <p className="error-message" role="alert"> {history.error} </p> : <></>
+                }
+                {
+                    history.isLoading ? <p role="status"> Loading messages... </p>
+                    : history.error || selectedRoom.hasOlder ? <button type="button" className="app-button" onClick={history.loadMore}> {history.error ? "Try again" : "Load older messages"} </button>
+                    : <></>
                 }
             </section>
 

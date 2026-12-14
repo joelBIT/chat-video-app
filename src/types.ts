@@ -4,8 +4,17 @@ export type Room = {
     namespaceId: number,
     private: boolean,
     members: string[],          // List of userIDs for each member of the room
-    history: Message[]
+    history: Message[],
+    // The rest is only used by the client. The server sends rooms without their messages; they are fetched when a room is opened
+    historyLoaded?: boolean,            // The newest page has been fetched
+    hasOlder?: boolean,                 // There are messages before the fetched pages
+    oldestLoaded?: number,              // Date of the oldest fetched message: where the next page starts
+    unread?: { count: number, asOf: number }        // Unread messages up to asOf, counted by the server
 }
+
+export type HistoryPage = ActionState & { messages: Message[], hasOlder: boolean }
+
+export type UnreadCounts = Record<string, { count: number, asOf: number }>      // <roomID, ...>
 
 export type Namespace = {
     id: number,

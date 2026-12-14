@@ -1,7 +1,5 @@
 import type { Room } from "../../types";
-import { getMessagesByRoomId } from "../dao/messageDAO";
 import { addRoomMember, getHashedPasswordForRoomName, getRoomByID, removeRoomMember } from "../dao/roomDAO";
-import { isCommonRoom } from "../utils/constants";
 import { PasswordManager } from "../utils/passwordManager";
 
 /**
@@ -53,23 +51,6 @@ export async function addUserToRoom(userID: string, roomName: string): Promise<v
  */
 export async function removeUserFromRoom(userID: string, roomID: string): Promise<void> {
     await removeRoomMember(roomID, userID);
-}
-
-/**
- * Adds message history to the rooms the user may read: the common rooms and the rooms the user is a member of.
- */
-export async function addMessageHistoryToRooms(rooms: Room[], userID: string): Promise<Room[]> {
-    for (const room of rooms) {
-        if (isCommonRoom(room.name) || room.members.includes(userID)) {
-            try {
-                room.history = await getMessagesByRoomId(room.id);
-            } catch (error) {
-                console.log(error);
-            }
-        }
-    }
-
-    return rooms;
 }
 
 export async function isCorrectPassword(roomName: string, password: string): Promise<boolean> {

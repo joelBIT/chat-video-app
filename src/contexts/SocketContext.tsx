@@ -2,6 +2,7 @@ import { createContext, type ReactElement, type ReactNode, useCallback, useEffec
 import { session, socket } from "../socket-client";
 import { useMultiplex } from "../hooks";
 import { loadInitialData, resetChat, restartSync, saveUser, startSync } from "../clientApplication/stores/chatStore";
+import { fetchUnreadCounts } from "../clientApplication/services/historyService";
 import { cancelSessionCookieRemoval, removeSessionCookie, resumeSessionCookieRemoval } from "../clientApplication/services/sessionCookieRemoval";
 import type { ActionState, Namespace, ChatUser } from "../types";
 import { ERROR_CODE_SESSION_INVALID, NAMESPACES, SERVER_ERROR, SESSION_ENDPOINT, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../serverApplication/utils/constants";
@@ -196,6 +197,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
 
             loadInitialData(namespaces, user, members);         // One update: users, signed-in user, namespaces and the selection together
             connectMultiplexSockets(namespaces, onNamespaceSessionInvalid);
+            fetchUnreadCounts(namespaces);      // The data has no messages to count them from
 
             setErrorMessage('');
             updateReady(true);

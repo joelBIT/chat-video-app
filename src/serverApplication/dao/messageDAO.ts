@@ -22,11 +22,31 @@ export async function saveMessage(message: Message, clientId?: string): Promise<
     }
 }
 
-export async function getMessagesByRoomId(roomID: string, limit: number = 50): Promise<Message[]> {
+/**
+ * The newest `limit` messages of a room dated `before` or earlier (without it, the newest of all), oldest first.
+ */
+export async function getRoomMessages(roomID: string, before: number | undefined, limit: number): Promise<Message[]> {
     assertString(roomID, "roomID");
-    const messages = await MessageModel.find({ to: roomID }).sort({ date: -1 }).limit(limit);
+    const messages = await MessageModel.find({ to: roomID, ...datedUpTo(before) }).sort({ date: -1 }).limit(limit);
 
     return messages.reverse().map(toMessage);
+}
+
+function datedUpTo(before: number | undefined) {
+    return before === undefined ? {} : { date: mongoose.trusted({ $lte: before }) };
+}
+
+/**
+ * How many messages from others the room (or, with otherUserID as the sender, the conversation) has after `since`, up to `limit`.
+ */
+export async function countRoomMessagesSince(roomID: string, userID: string, since: number, limit: number): Promise<number> {
+    assertString(roomID, "roomID");
+    return MessageModel.countDocuments({ to: roomID, from: mongoose.trusted({ $ne: userID }), date: mongoose.trusted({ $gt: since }) }).limit(limit);
+}
+
+export async function countConversationMessagesSince(userID: string, otherUserID: string, since: number, limit: number): Promise<number> {
+    assertString(otherUserID, "otherUserID");
+    return MessageModel.countDocuments({ from: otherUserID, to: userID, public: false, date: mongoose.trusted({ $gt: since }) }).limit(limit);
 }
 
 /**
@@ -59,12 +79,14 @@ export async function getConversationsByUserID(userID: string): Promise<string[]
 }
 
 /**
- * The newest `limit` private messages between two users (either direction), oldest first.
+ * The newest `limit` private messages between two users (either direction) dated `before` or earlier, oldest first.
  */
-export async function getConversationMessages(userA: string, userB: string, limit: number = 100): Promise<Message[]> {
+export async function getConversationMessages(userA: string, userB: string, before: number | undefined, limit: number): Promise<Message[]> {
+    assertString(userB, "userB");
     const messages = await MessageModel.find({
         public: false,
-        $or: [{ from: userA, to: userB }, { from: userB, to: userA }]
+        $or: [{ from: userA, to: userB }, { from: userB, to: userA }],
+        ...datedUpTo(before)
     }).sort({ date: -1 }).limit(limit);
 
     return messages.reverse().map(toMessage);
