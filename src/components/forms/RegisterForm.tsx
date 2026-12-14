@@ -43,11 +43,12 @@ export function RegisterForm({close}: { close: () => void}): ReactElement {
             });
 
             // response.json() throws if the server answered with something other than JSON (e.g., an HTML page from a redirect).
-            const data: { success?: unknown, message?: unknown } | null = await response.json();
+            const data: { success?: unknown, message?: unknown } | null = await response.json().catch(() => null);
 
             const result: ActionState = {
                 success: response.ok && data?.success === true,
-                message: typeof data?.message === "string" ? data.message : "Registration failed. Please try again."
+                message: typeof data?.message === "string" ? data.message
+                    : `The server sent an unexpected response (status ${response.status}). Please try again later.`
             };
 
             setResponse(result);

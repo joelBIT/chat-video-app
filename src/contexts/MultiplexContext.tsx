@@ -2,7 +2,7 @@ import { createContext, useCallback, useEffect, useMemo, useRef, useState, type 
 import { io, Socket } from "socket.io-client";
 import { multiplexSockets } from "../socket-client";
 import { addUserToRoom, removeUserFromRoom, saveConversationMessage, saveMessage, saveMissedMessages, saveRoom, upsertRoom } from "../clientApplication/stores/chatStore";
-import { addAnswer, addNewIceCandidate, answerOffer, call, closeVideoCall, ERROR_CALL_UNAVAILABLE, hasActiveCall, setConnectionFailedHandler } from "../clientApplication/services/webRtcService";
+import { addAnswer, addNewIceCandidate, answerOffer, call, closeVideoCall, ERROR_CALL_UNAVAILABLE, hasActiveCall, MediaAccessError, NoResponseError, setConnectionFailedHandler } from "../clientApplication/services/webRtcService";
 import type { Message, Namespace, Offer } from "../types";
 import { ANSWER_RESPONSE, CHAT_MESSAGE, DENY_CALL, END_CALL, MISSED_MESSAGES, NAMESPACE_ID_DM, NEW_OFFER_AWAITING, 
     NEW_OFFER_CANCELLED, PRIVATE_MESSAGE, RECEIVED_ICE_CANDIDATE_FROM_SERVER, 
@@ -29,6 +29,17 @@ export interface MultiplexContextProvider {
 export const MultiplexContext = createContext<MultiplexContextProvider | undefined>(undefined);
 
 const RING_TIMEOUT_MS = 45_000;         // How long a call may ring before the caller gives up
+
+/** What to tell the user when a call could not be set up. Only points at the microphone and camera when they are the problem. */
+function callFailureMessage(failure: string, error: unknown): string {
+    if (error instanceof MediaAccessError) {
+        return `${failure} Check that the browser may use your microphone and camera.`;
+    }
+    if (error instanceof NoResponseError) {
+        return `${failure} The server did not respond.`;
+    }
+    return `${failure} Please try again.`;
+}
 
 /**
  * This provider handles the connection/disconnection of the namespaces (except the main namespace "/", see SocketContext) and related interactions.
@@ -327,7 +338,7 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
             setCallError(
                 error instanceof Error && error.message === ERROR_CALL_UNAVAILABLE
                     ? ERROR_CALL_UNAVAILABLE
-                    : "Could not answer the call. Check that the browser may use your microphone and camera."
+                    : callFailureMessage("Could not answer the call.", error)
             );
             answeringFromRef.current = '';
             setIsAnswering(false);
@@ -356,7 +367,7 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
             setCallError(
                 error instanceof CallRejectedError
                     ? error.message
-                    : "Could not start the call. Check that the browser may use your microphone and camera."
+                    : callFailureMessage("Could not start the call.", error)
             );
             setIsCalling(false);
             setRemoteUsername('');

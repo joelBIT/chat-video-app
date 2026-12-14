@@ -5,6 +5,17 @@ import { CallRejectedError } from "../../serverApplication/errors/CallRejectedEr
 
 export const ERROR_CALL_UNAVAILABLE = "The call is no longer available.";
 
+/** The camera or microphone could not be used: access was refused, there is no such device, or it is busy. */
+export class MediaAccessError extends Error { }
+
+/** The signaling server did not answer in time, or the connection to it was lost while waiting. */
+export class NoResponseError extends Error { }
+
+function noResponse(error: unknown): never {
+    console.log(error);
+    throw new NoResponseError("The server did not respond.");
+}
+
 /**
  * The client will send a request to a STUN server on the Internet who will reply with the 
  * client's public address and whether or not the client is accessible behind the router's NAT.
@@ -126,12 +137,18 @@ async function fetchUserMedia(video: boolean, attempt: number): Promise<boolean>
     }
 
     const localVideoEl: HTMLVideoElement | null = document.querySelector('#local-video');
-    const stream: MediaStream = await navigator.mediaDevices.getUserMedia(video ? {
-        video: true,
-        audio: true
-    } : {
-        audio: true
-    });                         // Rejects if the user did not approve
+    let stream: MediaStream;
+    try {
+        stream = await navigator.mediaDevices.getUserMedia(video ? {
+            video: true,
+            audio: true
+        } : {
+            audio: true
+        });                         // Rejects if the user did not approve
+    } catch (error) {
+        console.log(error);
+        throw new MediaAccessError("The camera or microphone could not be used.");
+    }
 
     if (attempt !== callAttempt) {
         stream.getTracks().forEach((track: MediaStreamTrack) => track.stop());      // Only this attempt's own stream
@@ -289,7 +306,7 @@ export async function answerOffer(offer: Offer): Promise<boolean> {
         // Emit the answer to the signaling server, so it can emit to CLIENT1
         // The server replies with the already existing ICE candidates, or with null if the offer no longer exists
         // (cancelled, denied, or answered elsewhere). Give up if the server never answers.
-        const offerIceCandidates: RTCIceCandidateInit[] | null = await multiplexSockets[NAMESPACE_ID_DM].timeout(10000).emitWithAck(NEW_ANSWER, offer);
+        const offerIceCandidates: RTCIceCandidateInit[] | null = await multiplexSockets[NAMESPACE_ID_DM].timeout(10000).emitWithAck(NEW_ANSWER, offer).catch(noResponse);
         if (attempt !== callAttempt) {
             return false;
         }
@@ -365,7 +382,7 @@ export async function call(fromUsername: string, toUsername: string, video: bool
         // (which starts candidate gathering) is awaited. The server's answer is awaited afterwards.
         const localDescription: Promise<void> = connection.setLocalDescription(offer);
         didIOffer = true;
-        const response: Promise<ActionState> = multiplexSockets[NAMESPACE_ID_DM].timeout(10000).emitWithAck(NEW_OFFER, toUsername, video, offer);
+        const response: Promise<ActionState> = multiplexSockets[NAMESPACE_ID_DM].timeout(10000).emitWithAck(NEW_OFFER, toUsername, video, offer).catch(noResponse);
         response.catch(() => { });          // Handled where it is awaited below; this only avoids an unhandled rejection if an earlier step fails
         offerSent = true;
 
