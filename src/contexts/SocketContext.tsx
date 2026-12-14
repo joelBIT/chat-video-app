@@ -1,11 +1,12 @@
 import { createContext, type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { session, socket } from "../socket-client";
 import { useMultiplex } from "../hooks";
-import { loadInitialData, resetChat, restartSync, saveUser, startSync } from "../clientApplication/stores/chatStore";
+import { loadInitialData, resetChat, restartSync, saveUser, saveUsers, startSync } from "../clientApplication/stores/chatStore";
+import { startPresence } from "../clientApplication/services/presenceService";
 import { fetchUnreadCounts } from "../clientApplication/services/historyService";
 import { cancelSessionCookieRemoval, removeSessionCookie, resumeSessionCookieRemoval } from "../clientApplication/services/sessionCookieRemoval";
 import type { ActionState, Namespace, ChatUser } from "../types";
-import { ERROR_CODE_SESSION_INVALID, NAMESPACES, SERVER_ERROR, SESSION_ENDPOINT, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../serverApplication/utils/constants";
+import { ERROR_CODE_SESSION_INVALID, NAMESPACES, PRESENCE_UPDATE, SERVER_ERROR, SESSION_ENDPOINT, SESSION_REPLACED, USER_UPDATED } from "../serverApplication/utils/constants";
 
 const FIRST_RETRY_MS = 1_000;
 const MAX_RETRY_MS = 30_000;
@@ -251,7 +252,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         }
 
         /**
-         * Another client connected, disconnected or changed its profile (e.g., a new online status, username or avatar). The users in the
+         * A user has registered. Changes to users (online, in a call, avatar) arrive in batches as PRESENCE_UPDATE. The users in the
          * store are replaced, and everything that shows them (the member list, the messages, the signed-in user) follows by itself.
          */
         function onUserChanged(user: ChatUser): void {
@@ -265,9 +266,8 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         socket.on("connect", onConnect);                        // You connect
         socket.on(NAMESPACES, onNamespaces);
         socket.on("disconnect", onDisconnect);
-        socket.on(USER_CONNECTED, onUserChanged);               // Another client connects
-        socket.on(USER_DISCONNECTED, onUserChanged);
         socket.on(USER_UPDATED, onUserChanged);
+        socket.on(PRESENCE_UPDATE, saveUsers);
         socket.on("connect_error", onConnectError);
         socket.on(SERVER_ERROR, onServerError)
         socket.on(SESSION_REPLACED, onSessionReplaced);
@@ -284,15 +284,16 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
             socket.off("connect", onConnect);
             socket.off(NAMESPACES, onNamespaces);
             socket.off("disconnect", onDisconnect);
-            socket.off(USER_CONNECTED, onUserChanged);
-            socket.off(USER_DISCONNECTED, onUserChanged);
             socket.off(USER_UPDATED, onUserChanged);
+            socket.off(PRESENCE_UPDATE, saveUsers);
             socket.off("connect_error", onConnectError);
             socket.off(SERVER_ERROR, onServerError)
             socket.off(SESSION_REPLACED, onSessionReplaced);
             socket.io.off("reconnect", onReconnect);
         };
     }, [clearLocalSession, connectMultiplexSockets, onNamespaceSessionInvalid, updateReady]);
+
+    useEffect(() => startPresence(), []);       // Tells the server whose status changes to send
 
     const isReconnecting: boolean = isReady && !isConnected;
 

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import mongoose from 'mongoose';
 import User, { USERNAME_COLLATION } from '../schemas/userSchema';
 import type { ChatUser } from '../../types';
 import { assertString } from '../utils/validate';
@@ -65,6 +66,16 @@ export async function usernameExists(username: string): Promise<boolean> {
  */
 export async function getAllUsers(): Promise<ChatUser[]> {
     const users = await User.find({}).select(USER_FIELDS);
+    return users.map((user) => toPublicUser(mapDatabaseUser(user)));
+}
+
+/**
+ * The given users as every client may see them. IDs that are not valid, or belong to nobody, are left out.
+ */
+export async function findPublicUsers(userIDs: string[]): Promise<ChatUser[]> {
+    const ids: string[] = userIDs.filter((id: string) => mongoose.isValidObjectId(id));
+    const users = await User.find({ _id: mongoose.trusted({ $in: ids }) }).select(USER_FIELDS);
+
     return users.map((user) => toPublicUser(mapDatabaseUser(user)));
 }
 

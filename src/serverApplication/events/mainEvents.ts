@@ -1,12 +1,13 @@
 import { Server } from "socket.io";
 import { getDataForUser } from "../services/namespaceService";
 import type { ISocket } from "../interfaces";
-import { ALLOWED_AVATARS, NAMESPACES, SERVER_ERROR, SESSION_REPLACED, USER_CONNECTED, USER_DISCONNECTED, USER_UPDATED } from "../utils/constants";
+import { ALLOWED_AVATARS, NAMESPACES, SERVER_ERROR, SESSION_REPLACED, USER_UPDATED } from "../utils/constants";
 import type { ChatUser, Namespace } from "../../types";
-import { endUserSession, findUserById, getAllUsers, isCurrentSession, toPublicUser, updateAvatar, updateOnlineStatus} from "../dao/userDAO";
+import { endUserSession, findUserById, getAllUsers, isCurrentSession, updateAvatar, updateOnlineStatus} from "../dao/userDAO";
 import { setAllUsersAsOffline } from "../utils/database";
 import { recordSnapshot } from "../utils/snapshots";
 import { safeOn } from "../utils/safeSocket";
+import { publishPresence, watchPresence } from "../utils/presence";
 import { closeUserConnections } from "../utils/sessionSockets.ts";
 import { socketAddress } from "../utils/clientAddress";
 import { clientKey } from "../utils/rateLimit";
@@ -32,6 +33,8 @@ export async function initializeMainNamespaceEvents(io: Server): Promise<void> {
 
         // Both listeners are registered synchronously, before any await. A client that drops while its data is being loaded
         // must still be marked offline.
+        watchPresence(socket);
+
         safeOn(socket, USER_UPDATED, async (updatedUser: unknown, ackCallback: unknown) => {
             if (typeof ackCallback !== "function") {
                 return;
@@ -44,7 +47,7 @@ export async function initializeMainNamespaceEvents(io: Server): Promise<void> {
 
             try {
                 const user: ChatUser = await updateAvatar(userID, avatar);
-                io.except(socket.id).emit(USER_UPDATED, toPublicUser(user));
+                publishPresence(io, user);
                 ackCallback({ message: "Profile updated", success: true });
             } catch (error) {
                 console.log(error);
@@ -118,7 +121,7 @@ async function markOffline(io: Server, userID: string, username: string): Promis
     try {
         const user: ChatUser = await findUserById(userID);
         user.online = false;
-        io.emit(USER_DISCONNECTED, toPublicUser(user));         // Without lastActive, which has just been set: nobody else may see when the user was last here
+        publishPresence(io, user);          // Public fields only: nobody else may see when the user was last here
     } catch (error) {
         console.log(error);
     }
@@ -151,7 +154,7 @@ async function sendInitialData(io: Server, socket: ISocket, userID: string, user
         }
 
         socket.emit(NAMESPACES, namespaces, user, users);      // Send back data to the connected client
-        io.except(socket.id).emit(USER_CONNECTED, toPublicUser(user));                            // Inform other clients that the user is online
+        publishPresence(io, user);                                     // Inform those who watch this user that it is online
     } catch (error) {
         console.log(error);
         socket.emit(SERVER_ERROR, "Could not load your data. Please try signing in again.", true);       // true: worth trying again

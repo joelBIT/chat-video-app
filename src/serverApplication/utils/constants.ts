@@ -11,8 +11,8 @@ export const LEAVE_ROOM = 'leave-room';
 export const USER_LEFT = 'user-left';
 export const UPDATE_ROOMS = 'update-rooms';
 export const UPDATE_CUSTOM_GAME_ROOM = 'update-custom-game-room';
-export const USER_CONNECTED = 'user-connected';
-export const USER_DISCONNECTED = 'user-disconnected';
+export const WATCH_USERS = 'watch-users';
+export const PRESENCE_UPDATE = 'presence-update';
 export const USER_UPDATED = 'user-updated';
 export const NAMESPACES = 'namespaces';
 export const NEW_OFFER = 'new-offer';
@@ -30,6 +30,8 @@ export const GET_HISTORY = 'get-history';
 export const GET_UNREAD = 'get-unread';
 
 export const HISTORY_PAGE_SIZE = 50;
+export const MAX_WATCHED_USERS = 5000;
+export const PRESENCE_BATCH_MS = 1000;
 export const MAX_UNREAD_COUNT = 100;            // Counting stops here
 
 // Namespace IDs can only be these.

@@ -1,13 +1,14 @@
 import type { Server } from "socket.io";
 import { ANSWER_RESPONSE, DENY_CALL, END_CALL, NAMESPACE_DM_ENDPOINT, NEW_ANSWER, NEW_OFFER, 
     NEW_OFFER_AWAITING, NEW_OFFER_CANCELLED, RECEIVED_ICE_CANDIDATE_FROM_SERVER, 
-    SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER, USER_UPDATED } from "../utils/constants";
+    SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER } from "../utils/constants";
 import type { ChatUser, Offer } from "../../types";
 import type { ISocket } from "../interfaces";
 import { addAnswererIceCandidate, addOfferIceCandidate, initializeOffers, deleteOffersByOfferer, deleteOffersByParticipant, deleteUnansweredOffer, 
     findOfferByParticipant, getOfferByOffererUsername, saveAnswer, saveOffer } from "../dao/webRtcDAO";
-import { findUserByUsername, toPublicUser, updateInCallStatus } from "../dao/userDAO";
+import { findUserByUsername, updateInCallStatus } from "../dao/userDAO";
 import { isCallBlocked, recordCallAttempt } from "../utils/rateLimit";
+import { publishPresence } from "../utils/presence";
 
 /**
  * Initializes events related to WebRTC. WebRTC is only used in namespace 1 (DMs).
@@ -262,7 +263,7 @@ async function updateUserStatus(io: Server, username: string, inCall: boolean): 
         const user: ChatUser = await findUserByUsername(username);
         await updateInCallStatus(user.id, inCall);
         user.inCall = inCall;
-        io.emit(USER_UPDATED, toPublicUser(user));
+        publishPresence(io, user);
     } catch (error) {
         console.log(error);
     }

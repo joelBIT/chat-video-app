@@ -499,14 +499,21 @@ export function saveUnreadCounts(namespaceID: number, markers: Record<string, nu
  * the two can never differ.
  */
 export function saveUser(user: ChatUser): void {
-    applyUpdate((state: ChatState) => {
-        // Updates about a user are public: they have no administrator flag and no lastActive (see toPublicUser on the server). The signed-in
-        // user keeps the two values that the server gave it when it signed in.
-        const current: ChatUser | undefined = state.users[user.id];
-        const next: ChatUser = user.id === state.currentUserId && current
-            ? { ...user, admin: user.admin ?? current.admin, lastActive: user.lastActive ?? current.lastActive }
-            : user;
+    saveUsers([user]);
+}
 
-        return { ...state, users: { ...state.users, [next.id]: next } };
-    });
+/** Like saveUser, for many users in one update. */
+export function saveUsers(users: ChatUser[]): void {
+    applyUpdate((state: ChatState) => users.reduce(withUser, state));
+}
+
+function withUser(state: ChatState, user: ChatUser): ChatState {
+    // Updates about a user are public: they have no administrator flag and no lastActive (see toPublicUser on the server). The signed-in
+    // user keeps the two values that the server gave it when it signed in.
+    const current: ChatUser | undefined = state.users[user.id];
+    const next: ChatUser = user.id === state.currentUserId && current
+        ? { ...user, admin: user.admin ?? current.admin, lastActive: user.lastActive ?? current.lastActive }
+        : user;
+
+    return { ...state, users: { ...state.users, [next.id]: next } };
 }
