@@ -31,15 +31,21 @@ export async function isCorrectPassword(username: string, password: string): Pro
 
 /**
  * Add a new application user. All users are members of the 4 rooms "General", "Support", "Announcements", and "Lobby" so a new user
- * must be added as member of these rooms.
+ * must be added as member of these rooms. Throws if any of them fails, but only when all of them have finished, so that the caller can
+ * undo the ones that succeeded without a late write adding the user again.
  */
 export async function addUserToCommonRooms(userID: string): Promise<void> {
-    await Promise.all([
+    const results = await Promise.allSettled([
         addUserToRoom(userID, ROOM_NAME_GENERAL),
         addUserToRoom(userID, ROOM_NAME_SUPPORT),
         addUserToRoom(userID, ROOM_NAME_ANNOUNCEMENTS),
         addUserToRoom(userID, ROOM_NAME_LOBBY)
     ]);
+
+    const failed = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+    if (failed) {
+        throw failed.reason;
+    }
 }
 
 /**

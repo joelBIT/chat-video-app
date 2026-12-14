@@ -61,6 +61,14 @@ export async function removeRoomMember(roomID: string, userID: string): Promise<
     return result.matchedCount > 0;
 }
 
+/**
+ * Removes a user from every room. Used to undo a registration that could not be completed.
+ */
+export async function removeMemberFromAllRooms(userID: string): Promise<void> {
+    assertString(userID, "userID");
+    await RoomSchema.updateMany({ members: userID }, { $pull: { members: userID } });
+}
+
 export async function getRoomByID(roomID: string): Promise<Room> {
     assertString(roomID, "roomID");
     const room: Room | null = await RoomSchema.findById(roomID);
