@@ -44,10 +44,6 @@ export async function countRoomMessagesSince(roomID: string, userID: string, sin
     return MessageModel.countDocuments({ to: roomID, from: mongoose.trusted({ $ne: userID }), date: mongoose.trusted({ $gt: since }) }).limit(limit);
 }
 
-export async function countConversationMessagesSince(userID: string, otherUserID: string, since: number, limit: number): Promise<number> {
-    assertString(otherUserID, "otherUserID");
-    return MessageModel.countDocuments({ from: otherUserID, to: userID, public: false, date: mongoose.trusted({ $gt: since }) }).limit(limit);
-}
 
 /**
  * Messages from `since` on, in the given rooms, or (roomIDs null) in the user's private conversations. Newest `limit` at most, oldest first.
@@ -64,28 +60,6 @@ export async function getMessagesSince(since: number, userID: string, roomIDs: s
 
 function toMessage(message: any): Message {
     return { from: message.from, to: message.to, public: message.public, text: message.text, date: message.date };
-}
-
-/** IDs of the users who have exchanged private messages with userID at `since` or later. */
-export async function getConversationPartnersSince(userID: string, since: number): Promise<string[]> {
-    const [sentTo, receivedFrom] = await Promise.all([
-        MessageModel.find({ from: userID, public: false, date: mongoose.trusted({ $gte: since }) }).distinct("to"),
-        MessageModel.find({ to: userID, public: false, date: mongoose.trusted({ $gte: since }) }).distinct("from")
-    ]);
-
-    return [...new Set<string>([...sentTo, ...receivedFrom])].filter((id: string) => id !== userID);
-}
-
-/**
- * IDs of all users that userID has exchanged private messages with, in either direction.
- */
-export async function getConversationsByUserID(userID: string): Promise<string[]> {
-    const [sentTo, receivedFrom] = await Promise.all([
-        MessageModel.find({ from: userID, public: false }).distinct("to"),
-        MessageModel.find({ to: userID, public: false }).distinct("from")
-    ]);
-
-    return [...new Set<string>([...sentTo, ...receivedFrom])].filter((id: string) => id !== userID);
 }
 
 /**

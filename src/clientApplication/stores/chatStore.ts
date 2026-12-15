@@ -458,7 +458,7 @@ export function applyNamespaceSync(namespaceID: number, sync: NamespaceSync): vo
     applyUpdate((state: ChatState) => updateNamespace(state, namespaceID, (namespace: Namespace) => {
         // With a gap in the new messages, what was fetched is dropped and fetched again when a room is opened
         const rooms = new Map<string, Room>(namespace.rooms.map((room: Room) => [room.id,
-            sync.truncated ? { ...room, history: [], historyLoaded: false, hasOlder: false, oldestLoaded: undefined, unread: undefined } : room]));
+            sync.truncated ? { ...room, history: [], historyLoaded: false, hasOlder: false, oldestLoaded: undefined, unread: namespaceID === NAMESPACE_ID_DM ? room.unread : undefined } : room]));
         for (const changed of sync.rooms) {
             const known: Room | undefined = rooms.get(changed.id);
             const next: Room = known ? { ...known, name: changed.name, private: changed.private, members: changed.members } : changed;

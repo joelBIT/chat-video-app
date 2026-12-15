@@ -7,7 +7,8 @@ import { isCommonRoom, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPAC
 import { syncSince } from "../utils/syncSince";
 import { findPublicUsers } from "../dao/userDAO";
 import { roomForUser } from "../services/roomService";
-import { getConversationPartnersSince, getMessagesSince } from "../dao/messageDAO";
+import { getMessagesSince } from "../dao/messageDAO";
+import { getConversationPartnersSince } from "../dao/conversationDAO";
 import { findRoomIdsOfUser, withMembers } from "../dao/membershipDAO";
 import { missedSince } from "../utils/snapshots";
 import { createDatabaseCollections } from "../utils/database";

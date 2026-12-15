@@ -3,6 +3,7 @@ import { session, socket } from "../socket-client";
 import { useMultiplex } from "../hooks";
 import { chatStore, finishSync, loadInitialData, resetChat, restartSync, saveUser, saveUsers, startSync } from "../clientApplication/stores/chatStore";
 import { heardFromServer, markLost, markSynced, resetSyncCursor, syncAuth } from "../clientApplication/services/syncCursor";
+import { startReadReceipts } from "../clientApplication/services/readService";
 import { startPresence } from "../clientApplication/services/presenceService";
 import { fetchUnreadCounts } from "../clientApplication/services/historyService";
 import { cancelSessionCookieRemoval, removeSessionCookie, resumeSessionCookieRemoval } from "../clientApplication/services/sessionCookieRemoval";
@@ -329,7 +330,8 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         };
     }, [clearLocalSession, connectMultiplexSockets, onNamespaceSessionInvalid, updateReady]);
 
-    useEffect(() => startPresence(), []);       // Tells the server whose status changes to send
+    useEffect(() => startPresence(), []);
+    useEffect(() => startReadReceipts(), []);       // Tells the server whose status changes to send
 
     const isReconnecting: boolean = isReady && !isConnected;
 

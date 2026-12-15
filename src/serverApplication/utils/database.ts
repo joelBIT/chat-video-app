@@ -1,7 +1,10 @@
 import Namespace from "../schemas/namespaceSchema";
 import Room from "../schemas/roomSchema";
 import User from "../schemas/userSchema";
-import Membership from "../schemas/membershipSchema.ts";
+import Membership from "../schemas/membershipSchema";
+import Conversation from "../schemas/conversationSchema";
+import { MessageModel } from "../schemas/messageSchema";
+import mongoose from "mongoose";
 import { NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, NAMESPACE_ID_DM, NAMESPACE_ID_GAMES, NAMESPACE_ID_HOME, ROOM_NAME_ANNOUNCEMENTS, ROOM_NAME_GENERAL, ROOM_NAME_LOBBY, ROOM_NAME_SUPPORT, isCommonRoom } from "./constants";
 
 
@@ -21,6 +24,8 @@ import { NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOIN
 export async function createDatabaseCollections(): Promise<void> {
     await Membership.createIndexes();           // Before anything is added: the unique index keeps a member from being stored twice
     await moveRoomMembers();
+    await Conversation.createIndexes();
+    await createConversations();
 
     let exists = await Namespace.exists({ name: 'Home' });
     if (!exists) {
@@ -102,6 +107,33 @@ export async function moveRoomMembers(): Promise<void> {
 
         await Room.collection.updateOne({ _id: room._id }, { $unset: { members: "" } });       // Only after its members are saved
     }
+}
+
+/**
+ * Builds the conversations of an older database from its private messages, once. How many messages each user has not seen is taken from the
+ * time that user was last active, which is what the client used to do. Safe to run again if it is interrupted.
+ */
+export async function createConversations(): Promise<void> {
+    const migrations = mongoose.connection.collection("migrations");
+    if (await migrations.findOne({ _id: "conversations" as unknown as mongoose.Types.ObjectId })) {
+        return;
+    }
+
+    const pairs = MessageModel.aggregate<{ _id: { from: string, to: string }, last: number }>([
+        { $match: { public: false } },
+        { $group: { _id: { from: "$from", to: "$to" }, last: { $max: "$date" } } }
+    ]).cursor();
+
+    for await (const { _id: { from, to }, last } of pairs) {
+        const recipient = await User.findById(to).select("lastActive").catch(() => null);
+        const unread: number = await MessageModel.countDocuments({ from, to, public: false, date: mongoose.trusted({ $gt: recipient?.lastActive ?? 0 }) }).limit(100);
+        await Conversation.bulkWrite([
+            { updateOne: { filter: { userId: from, partnerId: to }, update: { $max: { lastMessageAt: last }, $setOnInsert: { unread: 0 } }, upsert: true } },
+            { updateOne: { filter: { userId: to, partnerId: from }, update: { $max: { lastMessageAt: last }, $setOnInsert: { unread } }, upsert: true } }
+        ]);
+    }
+
+    await migrations.insertOne({ _id: "conversations" as unknown as mongoose.Types.ObjectId, doneAt: Date.now() });
 }
 
 /**

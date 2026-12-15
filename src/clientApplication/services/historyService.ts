@@ -1,6 +1,6 @@
 import { multiplexSockets } from "../../socket-client";
 import { saveHistoryPage, saveUnreadCounts, unreadMarkers } from "../stores/chatStore";
-import { GET_HISTORY, GET_UNREAD } from "../../serverApplication/utils/constants";
+import { GET_HISTORY, GET_UNREAD, NAMESPACE_ID_DM } from "../../serverApplication/utils/constants";
 import type { ActionState, HistoryPage, Namespace, UnreadCounts } from "../../types";
 
 /** Fetches a page of a room's messages into the store: the newest ones, or those from `before` back. Never rejects. */
@@ -19,6 +19,10 @@ export async function fetchHistory(roomID: string, namespaceID: number, before?:
 /** Gets the unread counts for the rooms whose messages have not been fetched. A failure only means missing badges. */
 export function fetchUnreadCounts(namespaces: Namespace[]): void {
     for (const { id } of namespaces) {
+        if (id === NAMESPACE_ID_DM) {
+            continue;               // The conversations came with their counts
+        }
+
         const markers: Record<string, number> = unreadMarkers(id);
         if (Object.keys(markers).length === 0) {
             continue;

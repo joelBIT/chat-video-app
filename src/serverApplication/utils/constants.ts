@@ -29,6 +29,8 @@ export const SERVER_ERROR = 'server-error';
 export const GET_HISTORY = 'get-history';
 export const GET_UNREAD = 'get-unread';
 export const SYNC = 'sync';
+export const MARK_READ = 'mark-read';
+export const MAX_CONVERSATIONS = 200;               // The most recent conversations sent when signing in
 
 export const SYNC_MESSAGE_LIMIT = 500;                   // New messages sent per namespace on a reconnect
 export const MAX_SYNC_AGE_MS = 24 * 60 * 60 * 1000;      // Older than this, everything is loaded again

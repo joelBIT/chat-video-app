@@ -1,7 +1,8 @@
 import { Server } from "socket.io";
 import type { Room, ChatUser } from "../../types";
 import type { ISocket } from "../interfaces";
-import { CREATE_ROOM, NAMESPACE_DM_ENDPOINT, NAMESPACE_ID_DM, PRIVATE_MESSAGE } from "../utils/constants";
+import { recordConversationMessage, markConversationRead } from "../dao/conversationDAO";
+import { MARK_READ, CREATE_ROOM, NAMESPACE_DM_ENDPOINT, NAMESPACE_ID_DM, PRIVATE_MESSAGE } from "../utils/constants";
 import { saveMessage } from "../dao/messageDAO";
 import { buildMessage, getClientId } from "../utils/messages";
 import { findUserById } from "../dao/userDAO";
@@ -47,6 +48,13 @@ export async function initializeDmEvents(io: Server): Promise<void> {
             }
         });
 
+        // The user has seen the conversation with the given user
+        safeOn(socket, MARK_READ, async (partnerID: unknown) => {
+            if (typeof partnerID === "string") {
+                await markConversationRead(userID, partnerID);
+            }
+        });
+
         safeOn(socket, PRIVATE_MESSAGE, async (message: unknown, ackCallback: unknown) => {
             const trusted = buildMessage(userID, message, false);
             if (!trusted) {
@@ -62,9 +70,11 @@ export async function initializeDmEvents(io: Server): Promise<void> {
 
             try {
                 await findUserById(trusted.to);         // The recipient must exist
-                if (await saveMessage(trusted, getClientId(message))) {         // false: sent before, and already sent on to both users
+                const isNew: boolean = await saveMessage(trusted, getClientId(message));        // false: sent before, and already sent on to both users
+                if (isNew) {
                     io.of(NAMESPACE_DM_ENDPOINT).to(trusted.to).to(trusted.from).emit(PRIVATE_MESSAGE, trusted);
                 }
+                await recordConversationMessage(trusted.from, trusted.to, trusted.date, isNew);     // If this fails, sending again repeats it
                 sendAck(ackCallback, true, "Message sent.");
             } catch (error) {
                 console.log(error);

@@ -1,7 +1,7 @@
 import type { Server } from "socket.io";
 import type { ISocket } from "../interfaces";
 import type { HistoryPage, Room, UnreadCounts } from "../../types";
-import { countConversationMessagesSince, countRoomMessagesSince, getConversationMessages, getRoomMessages } from "../dao/messageDAO";
+import { countRoomMessagesSince, getConversationMessages, getRoomMessages } from "../dao/messageDAO";
 import { getRoomByID, getRoomsInNamespace } from "../dao/roomDAO";
 import { GET_HISTORY, GET_UNREAD, HISTORY_PAGE_SIZE, isCommonRoom, MAX_UNREAD_COUNT, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT,
     NAMESPACE_HOME_ENDPOINT, NAMESPACE_ID_DM, NAMESPACE_ID_GAMES, NAMESPACE_ID_HOME } from "../utils/constants";
@@ -63,7 +63,7 @@ export async function initializeHistoryEvents(io: Server): Promise<void> {
 
             // markers: <roomID, date of the newest message the user has seen>
             safeOn(socket, GET_UNREAD, async (markers: unknown, ackCallback: unknown) => {
-                if (typeof ackCallback !== "function" || typeof markers !== "object" || markers === null) {
+                if (typeof ackCallback !== "function" || typeof markers !== "object" || markers === null || id === NAMESPACE_ID_DM) {         // Conversations carry their own counts
                     return;
                 }
 
@@ -71,20 +71,18 @@ export async function initializeHistoryEvents(io: Server): Promise<void> {
                     .filter((entry): entry is [string, number] => Number.isFinite(entry[1]))
                     .slice(0, MAX_UNREAD_ROOMS);
                 const counts: UnreadCounts = {};
-                const rooms: Room[] = id === NAMESPACE_ID_DM ? [] : await getRoomsInNamespace(id);
-                const joined: Set<string> = id === NAMESPACE_ID_DM ? new Set() : await findRoomIdsOfUser(userID);
+                const rooms: Room[] = await getRoomsInNamespace(id);
+                const joined: Set<string> = await findRoomIdsOfUser(userID);
                 const readable = new Set<string>(rooms.filter((room: Room) => isCommonRoom(room.name) || joined.has(room.id)).map((room: Room) => room.id));
 
                 // One at a time, so that a long list does not take every database connection
                 for (const [roomID, since] of requested) {
-                    if (id !== NAMESPACE_ID_DM && !readable.has(roomID)) {
+                    if (!readable.has(roomID)) {
                         continue;
                     }
 
                     const asOf: number = Date.now();
-                    const count: number = id === NAMESPACE_ID_DM
-                        ? await countConversationMessagesSince(userID, roomID, since, MAX_UNREAD_COUNT)
-                        : await countRoomMessagesSince(roomID, userID, since, MAX_UNREAD_COUNT);
+                    const count: number = await countRoomMessagesSince(roomID, userID, since, MAX_UNREAD_COUNT);
                     if (count > 0) {
                         counts[roomID] = { count, asOf };
                     }
