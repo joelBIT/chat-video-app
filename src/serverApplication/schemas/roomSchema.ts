@@ -26,6 +26,10 @@ export const roomSchema = new mongoose.Schema({
         required: [false, "A private room has a password"],
         default: ""
     },                                  // The members are in membershipSchema
+    lastMessageAt: {                    // When the last message was sent: tells which rooms have unread messages without counting
+        type: Number,
+        default: 0
+    },
     changedAt: {                        // When the room was created or its members last changed: what a reconnecting client asks for
         type: Number,
         default: Date.now

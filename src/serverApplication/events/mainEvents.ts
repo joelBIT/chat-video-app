@@ -157,7 +157,7 @@ async function sendInitialData(io: Server, socket: ISocket, userID: string, user
 
         const users: ChatUser[] = await getAllUsers();
         recordSnapshot(user.id);                // Before the load: see MISSED_MESSAGES in commonEvents
-        const namespaces: Namespace[] = await getDataForUser(user.id);
+        const namespaces: Namespace[] = await getDataForUser(user.id, user.lastActive);
         if (!socket.connected) {
             return;
         }

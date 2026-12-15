@@ -1,9 +1,8 @@
-import { fetchUnreadCounts } from "../clientApplication/services/historyService";
 import { isLost, markLost, markSynced, syncAuth } from "../clientApplication/services/syncCursor";
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { io, Socket } from "socket.io-client";
 import { multiplexSockets } from "../socket-client";
-import { addUserToRoom, removeUserFromRoom, saveConversationMessage, saveMessage, saveMissedMessages, saveRoom, upsertRoom, applyNamespaceSync, chatStore } from "../clientApplication/stores/chatStore";
+import { addUserToRoom, removeUserFromRoom, saveConversationMessage, saveMessage, saveMissedMessages, saveRoom, upsertRoom, applyNamespaceSync } from "../clientApplication/stores/chatStore";
 import { addAnswer, addNewIceCandidate, answerOffer, call, closeVideoCall, ERROR_CALL_UNAVAILABLE, hasActiveCall, MediaAccessError, NoResponseError, setConnectionFailedHandler } from "../clientApplication/services/webRtcService";
 import type { Message, Namespace, Offer, NamespaceSync } from "../types";
 import { ANSWER_RESPONSE, CHAT_MESSAGE, DENY_CALL, END_CALL, MISSED_MESSAGES, NAMESPACE_ID_DM, NEW_OFFER_AWAITING, 
@@ -252,9 +251,6 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
 
             applyNamespaceSync(namespace.id, changes);
             markSynced(namespace.endpoint);
-            if (changes.truncated) {
-                fetchUnreadCounts(chatStore.getState().namespaces.filter((other: Namespace) => other.id === namespace.id));
-            }
         });
         cancelRetriesRef.current.push(retryWhenRefused(socket, onSessionInvalid));
         socket.connect();

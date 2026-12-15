@@ -35,6 +35,12 @@ export async function deleteRoom(roomID: string): Promise<void> {
     await RoomSchema.deleteOne({ _id: roomID });
 }
 
+/** Records that a message was sent in the room. */
+export async function touchRoomMessage(roomID: string, date: number): Promise<void> {
+    assertString(roomID, "roomID");
+    await RoomSchema.updateOne({ _id: roomID }, { $max: { lastMessageAt: date } });
+}
+
 /** Records that the members of a room changed. */
 export async function touchRoom(roomID: string): Promise<void> {
     assertString(roomID, "roomID");
@@ -83,6 +89,7 @@ function mapDatabaseRoom(room: any): Room {
         namespaceId: room.namespaceId,
         private: room.private,
         members: [],            // Stored separately, see membershipDAO
-        history: []
+        history: [],
+        lastMessageAt: room.lastMessageAt ?? 0
     }
 }

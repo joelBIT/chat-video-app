@@ -4,7 +4,7 @@ import { addUserToRoom, isCorrectPassword, isMember, removeUserFromRoom, roomFor
 import type { ActionState, Room } from "../../types";
 import type { ISocket } from "../interfaces";
 import { CHANGE_ROOM, CHAT_MESSAGE, CREATE_ROOM, isCommonRoom, LEAVE_ROOM, MAX_ROOM_PASSWORD_LENGTH, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_ID_GAMES, UPDATE_CUSTOM_GAME_ROOM, UPDATE_ROOMS, USER_JOINED, USER_LEFT } from "../utils/constants";
-import { deleteRoom, getRoomByID, saveRoom } from "../dao/roomDAO";
+import { deleteRoom, getRoomByID, saveRoom, touchRoomMessage } from "../dao/roomDAO";
 import { saveMessage } from "../dao/messageDAO";
 import { buildMessage, getClientId } from "../utils/messages";
 import { forgiveRoomCreation, isRoomCreationBlocked, recordRoomCreation, isLockedOut, isMembershipChangeBlocked, recordMembershipChange, recordPasswordAttempt, recordPasswordSuccess, recordMessageAttempt } from "../utils/rateLimit";
@@ -94,6 +94,7 @@ export async function initializeGamesEvents(io: Server): Promise<void> {
 
             io.of(NAMESPACE_GAMES_ENDPOINT).to(trusted.to).emit(CHAT_MESSAGE, trusted);
             sendAck(ackCallback, true, "Message sent.");
+            touchRoomMessage(trusted.to, trusted.date).catch((error: unknown) => console.log(error));        // Unread counts only; the next message repeats it
         });
 
         safeOn(socket, CHANGE_ROOM, async (roomID: unknown, password: unknown, ackCallback: unknown) => {

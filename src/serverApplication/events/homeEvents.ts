@@ -2,7 +2,7 @@ import { Server } from "socket.io";
 import type { ISocket } from "../interfaces";
 import { CHANGE_ROOM, CHAT_MESSAGE, isReadOnlyRoom, NAMESPACE_HOME_ENDPOINT, NAMESPACE_ID_HOME, USER_JOINED } from "../utils/constants";
 import { saveMessage } from "../dao/messageDAO";
-import { getRoomByID } from "../dao/roomDAO";
+import { getRoomByID, touchRoomMessage } from "../dao/roomDAO";
 import { isAdmin } from "../dao/userDAO";
 import { buildMessage, getClientId } from "../utils/messages";
 import { safeOn, sendAck } from "../utils/safeSocket";
@@ -70,6 +70,7 @@ export async function initializeHomeEvents(io: Server): Promise<void> {
 
             io.of(NAMESPACE_HOME_ENDPOINT).to(trusted.to).emit(CHAT_MESSAGE, trusted);
             sendAck(ackCallback, true, "Message sent.");
+            touchRoomMessage(trusted.to, trusted.date).catch((error: unknown) => console.log(error));        // Unread counts only; the next message repeats it
         });
     });
 }

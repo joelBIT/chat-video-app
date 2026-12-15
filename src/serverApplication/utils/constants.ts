@@ -27,7 +27,6 @@ export const SEND_ICE_CANDIDATE_TO_SIGNALING_SERVER = 'sendIceCandidateToSignali
 export const SESSION_REPLACED = 'session-replaced';
 export const SERVER_ERROR = 'server-error';
 export const GET_HISTORY = 'get-history';
-export const GET_UNREAD = 'get-unread';
 export const SYNC = 'sync';
 export const MARK_READ = 'mark-read';
 export const MAX_CONVERSATIONS = 200;               // The most recent conversations sent when signing in

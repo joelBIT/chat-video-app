@@ -1,6 +1,6 @@
 import { createStore } from "./createStore";
 import { NAMESPACE_ID_DM, NAMESPACE_ID_HOME, NAMESPACE_ID_NONE, ROOM_ID_NONE } from "../../serverApplication/utils/constants";
-import type { ChatUser, HistoryPage, Message, Namespace, NamespaceSync, Room, UnreadCounts } from "../../types";
+import type { ChatUser, HistoryPage, Message, Namespace, NamespaceSync, Room } from "../../types";
 
 /**
  * Everything the client knows about the chat: namespaces with their rooms and message history, the users, and what is selected.
@@ -458,7 +458,7 @@ export function applyNamespaceSync(namespaceID: number, sync: NamespaceSync): vo
     applyUpdate((state: ChatState) => updateNamespace(state, namespaceID, (namespace: Namespace) => {
         // With a gap in the new messages, what was fetched is dropped and fetched again when a room is opened
         const rooms = new Map<string, Room>(namespace.rooms.map((room: Room) => [room.id,
-            sync.truncated ? { ...room, history: [], historyLoaded: false, hasOlder: false, oldestLoaded: undefined, unread: namespaceID === NAMESPACE_ID_DM ? room.unread : undefined } : room]));
+            sync.truncated ? { ...room, history: [], historyLoaded: false, hasOlder: false, oldestLoaded: undefined, unread: room.unread } : room]));
         for (const changed of sync.rooms) {
             const known: Room | undefined = rooms.get(changed.id);
             const next: Room = known ? { ...known, name: changed.name, private: changed.private, members: changed.members } : changed;
@@ -494,33 +494,6 @@ export function saveHistoryPage(roomID: string, namespaceID: number, page: Histo
 
         return roomID === next.selectedRoomId ? markRoomReadIfVisible(next, roomID) : next;
     });
-}
-
-/** The read markers to have unread messages counted from: every room of the namespace that has one, except the open one. */
-export function unreadMarkers(namespaceID: number): Record<string, number> {
-    const state: ChatState = chatStore.getState();
-    const lastActive: number | undefined = state.users[state.currentUserId]?.lastActive;
-    const markers: Record<string, number> = {};
-    for (const room of state.namespaces.find((namespace: Namespace) => namespace.id === namespaceID)?.rooms ?? NO_ROOMS) {
-        const since: number | undefined = state.lastRead[room.id] ?? lastActive;
-        if (since !== undefined && room.id !== state.selectedRoomId) {
-            markers[room.id] = since;
-        }
-    }
-
-    return markers;
-}
-
-export function saveUnreadCounts(namespaceID: number, markers: Record<string, number>, counts: UnreadCounts): void {
-    chatStore.setState((state: ChatState) => Object.entries(counts).reduce((current: ChatState, [roomID, unread]) => {
-        // Not if the room was read while the server was counting
-        const since: number | undefined = current.lastRead[roomID] ?? current.users[current.currentUserId]?.lastActive;
-        if (roomID === current.selectedRoomId || since !== markers[roomID]) {
-            return current;
-        }
-
-        return updateRoom(current, namespaceID, roomID, (room: Room) => ({ ...room, unread }));
-    }, state));
 }
 
 /**

@@ -9,7 +9,8 @@ export type Room = {
     historyLoaded?: boolean,            // The newest page has been fetched
     hasOlder?: boolean,                 // There are messages before the fetched pages
     oldestLoaded?: number,              // Date of the oldest fetched message: where the next page starts
-    unread?: { count: number, asOf: number }        // Unread messages up to asOf, counted by the server
+    unread?: { count: number, asOf: number },       // Unread messages up to asOf, counted by the server
+    lastMessageAt?: number                          // Server only: when the room last had a message (not sent to clients)
 }
 
 export type HistoryPage = ActionState & { messages: Message[], hasOlder: boolean }
@@ -23,7 +24,6 @@ export type NamespaceSync = {
     messages: Message[]
 }
 
-export type UnreadCounts = Record<string, { count: number, asOf: number }>      // <roomID, ...>
 
 export type Namespace = {
     id: number,

@@ -3,6 +3,7 @@ import Room from "../schemas/roomSchema";
 import User from "../schemas/userSchema";
 import Membership from "../schemas/membershipSchema";
 import Conversation from "../schemas/conversationSchema";
+import ReadMarker from "../schemas/readMarkerSchema";
 import { MessageModel } from "../schemas/messageSchema";
 import mongoose from "mongoose";
 import { NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, NAMESPACE_ID_DM, NAMESPACE_ID_GAMES, NAMESPACE_ID_HOME, ROOM_NAME_ANNOUNCEMENTS, ROOM_NAME_GENERAL, ROOM_NAME_LOBBY, ROOM_NAME_SUPPORT, isCommonRoom } from "./constants";
@@ -26,6 +27,8 @@ export async function createDatabaseCollections(): Promise<void> {
     await moveRoomMembers();
     await Conversation.createIndexes();
     await createConversations();
+    await ReadMarker.createIndexes();
+    await recordRoomActivity();
 
     let exists = await Namespace.exists({ name: 'Home' });
     if (!exists) {
@@ -134,6 +137,29 @@ export async function createConversations(): Promise<void> {
     }
 
     await migrations.insertOne({ _id: "conversations" as unknown as mongoose.Types.ObjectId, doneAt: Date.now() });
+}
+
+/**
+ * Older databases do not know when each room last had a message. Finds out from the messages, once.
+ */
+export async function recordRoomActivity(): Promise<void> {
+    const migrations = mongoose.connection.collection("migrations");
+    if (await migrations.findOne({ _id: "roomActivity" as unknown as mongoose.Types.ObjectId })) {
+        return;
+    }
+
+    const rooms = MessageModel.aggregate<{ _id: string, last: number }>([
+        { $match: { public: true } },
+        { $group: { _id: "$to", last: { $max: "$date" } } }
+    ]).cursor();
+
+    for await (const { _id, last } of rooms) {
+        if (mongoose.isValidObjectId(_id)) {
+            await Room.updateOne({ _id }, { $max: { lastMessageAt: last } });
+        }
+    }
+
+    await migrations.insertOne({ _id: "roomActivity" as unknown as mongoose.Types.ObjectId, doneAt: Date.now() });
 }
 
 /**
