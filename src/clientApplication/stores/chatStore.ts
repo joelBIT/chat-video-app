@@ -1,6 +1,6 @@
 import { createStore } from "./createStore";
 import { NAMESPACE_ID_DM, NAMESPACE_ID_HOME, NAMESPACE_ID_NONE, ROOM_ID_NONE } from "../../serverApplication/utils/constants";
-import type { ChatUser, HistoryPage, Message, Namespace, Room, UnreadCounts } from "../../types";
+import type { ChatUser, HistoryPage, Message, Namespace, NamespaceSync, Room, UnreadCounts } from "../../types";
 
 /**
  * Everything the client knows about the chat: namespaces with their rooms and message history, the users, and what is selected.
@@ -448,6 +448,35 @@ export function removeUserFromRoom(roomID: string, userID: string, namespaceID: 
 
         return room.members.includes(userID) ? { ...room, members: room.members.filter((memberID: string) => memberID !== userID) } : room;
     }));
+}
+
+/**
+ * Applies what changed in one namespace while the connection was down. What the client has is kept: fetched histories and read markers.
+ */
+export function applyNamespaceSync(namespaceID: number, sync: NamespaceSync): void {
+    saveUsers(sync.users);
+    applyUpdate((state: ChatState) => updateNamespace(state, namespaceID, (namespace: Namespace) => {
+        // With a gap in the new messages, what was fetched is dropped and fetched again when a room is opened
+        const rooms = new Map<string, Room>(namespace.rooms.map((room: Room) => [room.id,
+            sync.truncated ? { ...room, history: [], historyLoaded: false, hasOlder: false, oldestLoaded: undefined, unread: undefined } : room]));
+        for (const changed of sync.rooms) {
+            const known: Room | undefined = rooms.get(changed.id);
+            const next: Room = known ? { ...known, name: changed.name, private: changed.private, members: changed.members } : changed;
+            const isShutOut: boolean = next.private && !next.members.includes(state.currentUserId);
+            rooms.set(next.id, isShutOut ? { ...next, history: [], historyLoaded: false, hasOlder: false, oldestLoaded: undefined } : next);
+        }
+
+        return { ...namespace, rooms: [...rooms.values()] };
+    }));
+    for (const user of sync.users) {            // A conversation that started while away, even if its messages did not fit
+        saveRoom({ id: user.id, name: user.username, namespaceId: namespaceID, private: true, members: [user.id, chatStore.getState().currentUserId], history: [] });
+    }
+    saveMissedMessages(sync.messages, namespaceID);
+}
+
+/** The server has sent what changed: nothing is going to replace the data, so there is nothing to record updates for. */
+export function finishSync(): void {
+    pendingUpdates = null;
 }
 
 /**

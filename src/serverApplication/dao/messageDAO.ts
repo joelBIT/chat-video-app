@@ -50,20 +50,30 @@ export async function countConversationMessagesSince(userID: string, otherUserID
 }
 
 /**
- * Messages from `since` on, in the given rooms, or (roomIDs null) in the user's private conversations. Newest 200 at most, oldest first.
+ * Messages from `since` on, in the given rooms, or (roomIDs null) in the user's private conversations. Newest `limit` at most, oldest first.
  * mongoose.trusted: these operators are written here, so sanitizeFilter must not treat them as values.
  */
-export async function getMessagesSince(since: number, userID: string, roomIDs: string[] | null): Promise<Message[]> {
+export async function getMessagesSince(since: number, userID: string, roomIDs: string[] | null, limit: number = 200): Promise<Message[]> {
     const scope = roomIDs
         ? { to: mongoose.trusted({ $in: roomIDs }) }
         : { public: false, $or: [{ from: userID }, { to: userID }] };
-    const messages = await MessageModel.find({ ...scope, date: mongoose.trusted({ $gte: since }) }).sort({ date: -1 }).limit(200);
+    const messages = await MessageModel.find({ ...scope, date: mongoose.trusted({ $gte: since }) }).sort({ date: -1 }).limit(limit);
 
     return messages.reverse().map(toMessage);
 }
 
 function toMessage(message: any): Message {
     return { from: message.from, to: message.to, public: message.public, text: message.text, date: message.date };
+}
+
+/** IDs of the users who have exchanged private messages with userID at `since` or later. */
+export async function getConversationPartnersSince(userID: string, since: number): Promise<string[]> {
+    const [sentTo, receivedFrom] = await Promise.all([
+        MessageModel.find({ from: userID, public: false, date: mongoose.trusted({ $gte: since }) }).distinct("to"),
+        MessageModel.find({ to: userID, public: false, date: mongoose.trusted({ $gte: since }) }).distinct("from")
+    ]);
+
+    return [...new Set<string>([...sentTo, ...receivedFrom])].filter((id: string) => id !== userID);
 }
 
 /**

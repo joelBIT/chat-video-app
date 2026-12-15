@@ -1,12 +1,13 @@
 import { createContext, type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { session, socket } from "../socket-client";
 import { useMultiplex } from "../hooks";
-import { loadInitialData, resetChat, restartSync, saveUser, saveUsers, startSync } from "../clientApplication/stores/chatStore";
+import { chatStore, finishSync, loadInitialData, resetChat, restartSync, saveUser, saveUsers, startSync } from "../clientApplication/stores/chatStore";
+import { heardFromServer, markLost, markSynced, resetSyncCursor, syncAuth } from "../clientApplication/services/syncCursor";
 import { startPresence } from "../clientApplication/services/presenceService";
 import { fetchUnreadCounts } from "../clientApplication/services/historyService";
 import { cancelSessionCookieRemoval, removeSessionCookie, resumeSessionCookieRemoval } from "../clientApplication/services/sessionCookieRemoval";
 import type { ActionState, Namespace, ChatUser } from "../types";
-import { ERROR_CODE_SESSION_INVALID, NAMESPACES, PRESENCE_UPDATE, SERVER_ERROR, SESSION_ENDPOINT, SESSION_REPLACED, USER_UPDATED } from "../serverApplication/utils/constants";
+import { ERROR_CODE_SESSION_INVALID, NAMESPACES, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, PRESENCE_UPDATE, SYNC, SERVER_ERROR, SESSION_ENDPOINT, SESSION_REPLACED, USER_UPDATED } from "../serverApplication/utils/constants";
 
 const FIRST_RETRY_MS = 1_000;
 const MAX_RETRY_MS = 30_000;
@@ -70,6 +71,7 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         socket.disconnect();            // close connection
 
         resetChat();
+        resetSyncCursor();
     }, [updateReady, disconnectMultiplexSockets]);
 
     /**
@@ -173,6 +175,9 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
         function onDisconnect(reason: string): void {
             setIsConnected(false);
             restartSync();                  // The namespace sockets may be back, and receiving, before this one is
+            if (chatStore.getState().currentUserId) {       // There is data to keep: ask only for changes when the connection is back
+                ["/", NAMESPACE_HOME_ENDPOINT, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT].forEach(markLost);
+            }
 
             if (reason === "io server disconnect" && retryAfterDisconnect) {
                 retryAfterDisconnect = false;
@@ -192,7 +197,9 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
          * so the user stays where they were (messages that arrived during the drop are part of the fresh history). The selection is
          * cleared by itself if the room no longer exists, for example a conversation that never got a message.
          */
-        function onNamespaces(namespaces: Namespace[], user: ChatUser, members: ChatUser[]): void {
+        function onNamespaces(namespaces: Namespace[], user: ChatUser, members: ChatUser[], serverTime: number): void {
+            heardFromServer(serverTime);
+            resetSyncCursor();                  // Everything is new
             session.active = true;
             retryDelay = FIRST_RETRY_MS;
 
@@ -202,6 +209,30 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
 
             setErrorMessage('');
             updateReady(true);
+        }
+
+        /**
+         * After a reconnect, when the client still has its data: the users who registered meanwhile and the signed-in user. The namespace
+         * sockets get what changed in their namespaces.
+         */
+        function onSync(newUsers: ChatUser[], user: ChatUser, serverTime: number): void {
+            heardFromServer(serverTime);
+            session.active = true;
+            retryDelay = FIRST_RETRY_MS;
+
+            const self: ChatUser = { ...user };
+            delete self.lastActive;                     // The one from the sign in still marks what has not been seen
+            saveUsers([...newUsers, self]);
+            finishSync();
+            markSynced("/");
+            connectMultiplexSockets(chatStore.getState().namespaces, onNamespaceSessionInvalid);        // Any that the server closed
+
+            setErrorMessage('');
+            updateReady(true);
+        }
+
+        function onPing(): void {
+            heardFromServer();
         }
 
         /**
@@ -265,6 +296,9 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
 
         socket.on("connect", onConnect);                        // You connect
         socket.on(NAMESPACES, onNamespaces);
+        socket.on(SYNC, onSync);
+        socket.io.on("ping", onPing);
+        socket.auth = syncAuth("/");
         socket.on("disconnect", onDisconnect);
         socket.on(USER_UPDATED, onUserChanged);
         socket.on(PRESENCE_UPDATE, saveUsers);
@@ -283,6 +317,8 @@ export function SocketProvider({ children }: { children: ReactNode }): ReactElem
             clearTimeout(retryTimer);
             socket.off("connect", onConnect);
             socket.off(NAMESPACES, onNamespaces);
+            socket.off(SYNC, onSync);
+            socket.io.off("ping", onPing);
             socket.off("disconnect", onDisconnect);
             socket.off(USER_UPDATED, onUserChanged);
             socket.off(PRESENCE_UPDATE, saveUsers);

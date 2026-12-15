@@ -49,6 +49,8 @@ userSchema.pre('save', async function() {
 // Unique, ignoring case. This replaces the plain unique index (username_1) that older databases still have; see the note on dropping it.
 userSchema.index({ username: 1 }, { unique: true, name: "username_ci", collation: USERNAME_COLLATION });
 
+userSchema.index({ createdAt: 1 });
+
 const User = mongoose.model('User', userSchema);
 
 export default User;

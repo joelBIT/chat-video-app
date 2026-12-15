@@ -1,5 +1,5 @@
 import type { Room } from "../../types";
-import { getHashedPasswordForRoomName } from "../dao/roomDAO";
+import { getHashedPasswordForRoomName, touchRoom } from "../dao/roomDAO";
 import { addMembership, membershipExists, removeMembership } from "../dao/membershipDAO";
 import { isCommonRoom } from "../utils/constants";
 import { PasswordManager } from "../utils/passwordManager";
@@ -31,6 +31,7 @@ export async function isMember(userID: string, room: Room): Promise<boolean> {
  */
 export async function addUserToRoom(userID: string, roomID: string): Promise<void> {
     await addMembership(roomID, userID);
+    await touchRoom(roomID);
 }
 
 /**
@@ -38,6 +39,7 @@ export async function addUserToRoom(userID: string, roomID: string): Promise<voi
  */
 export async function removeUserFromRoom(userID: string, roomID: string): Promise<void> {
     await removeMembership(roomID, userID);
+    await touchRoom(roomID);
 }
 
 export async function isCorrectPassword(roomName: string, password: string): Promise<boolean> {

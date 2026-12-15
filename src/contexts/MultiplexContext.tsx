@@ -1,12 +1,14 @@
+import { fetchUnreadCounts } from "../clientApplication/services/historyService";
+import { isLost, markLost, markSynced, syncAuth } from "../clientApplication/services/syncCursor";
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { io, Socket } from "socket.io-client";
 import { multiplexSockets } from "../socket-client";
-import { addUserToRoom, removeUserFromRoom, saveConversationMessage, saveMessage, saveMissedMessages, saveRoom, upsertRoom } from "../clientApplication/stores/chatStore";
+import { addUserToRoom, removeUserFromRoom, saveConversationMessage, saveMessage, saveMissedMessages, saveRoom, upsertRoom, applyNamespaceSync, chatStore } from "../clientApplication/stores/chatStore";
 import { addAnswer, addNewIceCandidate, answerOffer, call, closeVideoCall, ERROR_CALL_UNAVAILABLE, hasActiveCall, MediaAccessError, NoResponseError, setConnectionFailedHandler } from "../clientApplication/services/webRtcService";
-import type { Message, Namespace, Offer } from "../types";
+import type { Message, Namespace, Offer, NamespaceSync } from "../types";
 import { ANSWER_RESPONSE, CHAT_MESSAGE, DENY_CALL, END_CALL, MISSED_MESSAGES, NAMESPACE_ID_DM, NEW_OFFER_AWAITING, 
     NEW_OFFER_CANCELLED, PRIVATE_MESSAGE, RECEIVED_ICE_CANDIDATE_FROM_SERVER, 
-    UPDATE_CUSTOM_GAME_ROOM, UPDATE_ROOMS, USER_JOINED, USER_LEFT } from "../serverApplication/utils/constants";
+    UPDATE_CUSTOM_GAME_ROOM, UPDATE_ROOMS, USER_JOINED, USER_LEFT , SYNC } from "../serverApplication/utils/constants";
 import { CallRejectedError } from "../serverApplication/errors/CallRejectedError";
 import { retryWhenRefused } from "../clientApplication/services/namespaceRetry";
 
@@ -50,6 +52,8 @@ function callFailureMessage(failure: string, error: unknown): string {
  * The state kept here is only the state of a call. The handlers that are registered on the sockets only use state setters, refs and
  * module functions, so they keep their identity and never see stale state.
  */
+const SYNC_RETRY_MS = 5_000;
+
 export function MultiplexProvider({ children }: { children: ReactNode }): ReactElement {
     const [incomingCall, setIncomingCall] = useState<boolean>(false);
     const [isCalling, setIsCalling] = useState<boolean>(false);
@@ -237,7 +241,21 @@ export function MultiplexProvider({ children }: { children: ReactNode }): ReactE
      */
     const createMultiplexSocket = useCallback((namespace: Namespace, onSessionInvalid: (message: string) => void): Socket => {
         // No credentials are passed: the namespace socket shares the connection of the main socket, and the browser sends the session cookie with it.
-        const socket = io(namespace.endpoint);
+        const socket = io(namespace.endpoint, { auth: syncAuth(namespace.endpoint) });
+        socket.on("disconnect", () => markLost(namespace.endpoint));
+        socket.on(SYNC, (changes: NamespaceSync) => {
+            if (changes.failed) {
+                socket.disconnect();                // Ask again with a new connection, unless the user has signed out by then
+                setTimeout(() => { if (isLost(namespace.endpoint)) socket.connect(); }, SYNC_RETRY_MS);
+                return;
+            }
+
+            applyNamespaceSync(namespace.id, changes);
+            markSynced(namespace.endpoint);
+            if (changes.truncated) {
+                fetchUnreadCounts(chatStore.getState().namespaces.filter((other: Namespace) => other.id === namespace.id));
+            }
+        });
         cancelRetriesRef.current.push(retryWhenRefused(socket, onSessionInvalid));
         socket.connect();
         socket.on(CHAT_MESSAGE, (message: Message) => saveMessage(message, namespace.id));          // A closure per socket

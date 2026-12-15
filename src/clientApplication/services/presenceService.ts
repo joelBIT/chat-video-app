@@ -1,6 +1,6 @@
 import { socket } from "../../socket-client";
 import { chatStore, saveUsers, selectSelectedRoom, type ChatState } from "../stores/chatStore";
-import { isCommonRoom, NAMESPACE_ID_DM, NAMESPACES, WATCH_USERS } from "../../serverApplication/utils/constants";
+import { isCommonRoom, NAMESPACE_ID_DM, NAMESPACES, SYNC, WATCH_USERS } from "../../serverApplication/utils/constants";
 import type { ChatUser, Namespace } from "../../types";
 
 const SEND_DELAY_MS = 200;          // Collects quick changes (clicking through rooms) into one request
@@ -58,10 +58,12 @@ export function startPresence(): () => void {
 
     const unsubscribe = chatStore.subscribe(() => schedule());
     socket.on(NAMESPACES, onData);
+    socket.on(SYNC, onData);
 
     return () => {
         unsubscribe();
         socket.off(NAMESPACES, onData);
+        socket.off(SYNC, onData);
         clearTimeout(timer);
     };
 }

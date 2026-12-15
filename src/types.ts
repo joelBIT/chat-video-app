@@ -14,6 +14,15 @@ export type Room = {
 
 export type HistoryPage = ActionState & { messages: Message[], hasOlder: boolean }
 
+// What changed in one namespace while the client was away
+export type NamespaceSync = {
+    failed?: boolean,           // The changes could not be read: ask again
+    truncated: boolean,         // There are more new messages than were sent, so fetched histories have a gap
+    rooms: Room[],              // Rooms that are new, or whose members changed
+    users: ChatUser[],          // DM only: the other users of the conversations with new messages
+    messages: Message[]
+}
+
 export type UnreadCounts = Record<string, { count: number, asOf: number }>      // <roomID, ...>
 
 export type Namespace = {

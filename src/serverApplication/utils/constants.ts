@@ -28,6 +28,10 @@ export const SESSION_REPLACED = 'session-replaced';
 export const SERVER_ERROR = 'server-error';
 export const GET_HISTORY = 'get-history';
 export const GET_UNREAD = 'get-unread';
+export const SYNC = 'sync';
+
+export const SYNC_MESSAGE_LIMIT = 500;                   // New messages sent per namespace on a reconnect
+export const MAX_SYNC_AGE_MS = 24 * 60 * 60 * 1000;      // Older than this, everything is loaded again
 
 export const HISTORY_PAGE_SIZE = 50;
 export const MAX_WATCHED_USERS = 5000;

@@ -25,7 +25,11 @@ export const roomSchema = new mongoose.Schema({
         type: String,
         required: [false, "A private room has a password"],
         default: ""
-    }                                   // The members are in membershipSchema
+    },                                  // The members are in membershipSchema
+    changedAt: {                        // When the room was created or its members last changed: what a reconnecting client asks for
+        type: Number,
+        default: Date.now
+    }
 });
 
 // Unique, ignoring case. Older databases also still have the case-sensitive index (name_1), which does no harm. This index cannot be built
@@ -37,6 +41,8 @@ roomSchema.pre('save', async function() {
         this.password = await PasswordManager.toHash(this.get('password'));
     }
 });
+
+roomSchema.index({ namespaceId: 1, changedAt: 1 });
 
 const Room = mongoose.model('Room', roomSchema);
 

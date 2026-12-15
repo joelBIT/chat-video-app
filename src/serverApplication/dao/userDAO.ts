@@ -71,6 +71,12 @@ export async function findPublicUsers(userIDs: string[]): Promise<ChatUser[]> {
     return users.map((user) => toPublicUser(mapDatabaseUser(user)));
 }
 
+/** The users who registered at `since` or later, as every client may see them. */
+export async function findUsersCreatedSince(since: number): Promise<ChatUser[]> {
+    const users = await User.find({ createdAt: mongoose.trusted({ $gte: new Date(since) }) }).select(USER_FIELDS);
+    return users.map((user) => toPublicUser(mapDatabaseUser(user)));
+}
+
 /**
  * lastActive is when the user was last seen. It is set when the user goes offline, not when the user signs in: at sign-in it must still
  * hold the end of the previous session, so the client can count the messages that arrived while the user was away. Only the very first

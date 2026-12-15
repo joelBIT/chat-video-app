@@ -1,11 +1,12 @@
 import { Server } from "socket.io";
 import { getDataForUser } from "../services/namespaceService";
 import type { ISocket } from "../interfaces";
-import { ALLOWED_AVATARS, NAMESPACES, SERVER_ERROR, SESSION_REPLACED, USER_UPDATED } from "../utils/constants";
+import { ALLOWED_AVATARS, NAMESPACES, SERVER_ERROR, SESSION_REPLACED, SYNC, USER_UPDATED } from "../utils/constants";
 import type { ChatUser, Namespace } from "../../types";
-import { endUserSession, findUserById, getAllUsers, isCurrentSession, updateAvatar, updateOnlineStatus} from "../dao/userDAO";
+import { endUserSession, findUserById, findUsersCreatedSince, getAllUsers, isCurrentSession, updateAvatar, updateOnlineStatus} from "../dao/userDAO";
 import { setAllUsersAsOffline } from "../utils/database";
 import { recordSnapshot } from "../utils/snapshots";
+import { syncSince } from "../utils/syncSince";
 import { safeOn } from "../utils/safeSocket";
 import { publishPresence, watchPresence } from "../utils/presence";
 import { closeUserConnections } from "../utils/sessionSockets.ts";
@@ -146,6 +147,14 @@ async function sendInitialData(io: Server, socket: ISocket, userID: string, user
         }
 
         const user: ChatUser = await findUserById(userID);
+        const since: number | undefined = syncSince(socket.handshake.auth);
+        if (since !== undefined) {
+            // A reconnect: the client keeps its data. Rooms and messages come over the namespace sockets (see commonEvents)
+            socket.emit(SYNC, await findUsersCreatedSince(since), user, Date.now());
+            publishPresence(io, user);
+            return;
+        }
+
         const users: ChatUser[] = await getAllUsers();
         recordSnapshot(user.id);                // Before the load: see MISSED_MESSAGES in commonEvents
         const namespaces: Namespace[] = await getDataForUser(user.id);
@@ -153,7 +162,7 @@ async function sendInitialData(io: Server, socket: ISocket, userID: string, user
             return;
         }
 
-        socket.emit(NAMESPACES, namespaces, user, users);      // Send back data to the connected client
+        socket.emit(NAMESPACES, namespaces, user, users, Date.now());      // Send back data to the connected client
         publishPresence(io, user);                                     // Inform those who watch this user that it is online
     } catch (error) {
         console.log(error);

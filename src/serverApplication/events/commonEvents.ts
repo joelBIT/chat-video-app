@@ -1,11 +1,14 @@
 import { Server } from "socket.io";
-import { getRoomsInNamespace } from "../dao/roomDAO";
-import type { Room } from "../../types";
+import { getRoomsChangedSince, getRoomsInNamespace } from "../dao/roomDAO";
+import type { NamespaceSync, Room } from "../../types";
 import type { ISocket } from "../interfaces";
 import { isCommonRoom, NAMESPACE_DM_ENDPOINT, NAMESPACE_GAMES_ENDPOINT, NAMESPACE_HOME_ENDPOINT, NAMESPACE_ID_DM, 
-    NAMESPACE_ID_GAMES, NAMESPACE_ID_HOME, MISSED_MESSAGES } from "../utils/constants";
-import { getMessagesSince } from "../dao/messageDAO";
-import { findRoomIdsOfUser } from "../dao/membershipDAO";
+    NAMESPACE_ID_GAMES, NAMESPACE_ID_HOME, MISSED_MESSAGES, SYNC, SYNC_MESSAGE_LIMIT } from "../utils/constants";
+import { syncSince } from "../utils/syncSince";
+import { findPublicUsers } from "../dao/userDAO";
+import { roomForUser } from "../services/roomService";
+import { getConversationPartnersSince, getMessagesSince } from "../dao/messageDAO";
+import { findRoomIdsOfUser, withMembers } from "../dao/membershipDAO";
 import { missedSince } from "../utils/snapshots";
 import { createDatabaseCollections } from "../utils/database";
 
@@ -60,6 +63,12 @@ export async function initializeCommonEvents(io: Server): Promise<void> {
 
                 // Messages sent after the data was loaded but before this socket could receive them. Queried now that the socket is connected
                 // and in its rooms, so nothing falls between. (The DM socket joins its personal room synchronously on connection, see dmEvents.)
+                const clientSince: number | undefined = syncSince(socket.handshake.auth);
+                if (clientSince !== undefined) {
+                    await sendChanges(socket, id, userID, clientSince);
+                    return;
+                }
+
                 const since: number | undefined = missedSince(userID);
                 if (since !== undefined) {
                     const missed = await getMessagesSince(since, userID, id === NAMESPACE_ID_DM ? null : socket.data.joinedRooms);
@@ -69,7 +78,24 @@ export async function initializeCommonEvents(io: Server): Promise<void> {
                 }
             } catch (error) {
                 console.log(error);
+                if (syncSince(socket.handshake.auth) !== undefined) {
+                    socket.emit(SYNC, { failed: true, truncated: false, rooms: [], users: [], messages: [] } satisfies NamespaceSync);
+                }
             }
         });
     });
+}
+
+/**
+ * Sends a client that reconnected what it missed in one namespace. Read after the socket is connected and in its rooms, so that every
+ * change is either in this answer or arrives live (or both, which the client handles).
+ */
+async function sendChanges(socket: ISocket, namespaceID: number, userID: string, since: number): Promise<void> {
+    const isDm: boolean = namespaceID === NAMESPACE_ID_DM;
+    const rooms: Room[] = isDm ? [] : (await withMembers(await getRoomsChangedSince(namespaceID, since))).map((room: Room) => roomForUser(room, userID));
+    const messages = await getMessagesSince(since, userID, isDm ? null : socket.data.joinedRooms, SYNC_MESSAGE_LIMIT + 1);
+    const users = isDm ? await findPublicUsers(await getConversationPartnersSince(userID, since)) : [];
+    const truncated: boolean = messages.length > SYNC_MESSAGE_LIMIT;
+
+    socket.emit(SYNC, { truncated, rooms, users, messages: messages.slice(-SYNC_MESSAGE_LIMIT) } satisfies NamespaceSync);
 }

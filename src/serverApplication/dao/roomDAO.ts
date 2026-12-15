@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import type { Room } from "../../types";
 import RoomSchema, { ROOM_NAME_COLLATION } from "../schemas/roomSchema";
 import { AppError } from "../errors/AppError";
@@ -32,6 +33,17 @@ export async function saveRoom(room: Room, password: string): Promise<Room> {
 export async function deleteRoom(roomID: string): Promise<void> {
     assertString(roomID, "roomID");
     await RoomSchema.deleteOne({ _id: roomID });
+}
+
+/** Records that the members of a room changed. */
+export async function touchRoom(roomID: string): Promise<void> {
+    assertString(roomID, "roomID");
+    await RoomSchema.updateOne({ _id: roomID }, { changedAt: Date.now() });
+}
+
+export async function getRoomsChangedSince(namespaceId: number, since: number): Promise<Room[]> {
+    const rooms = await RoomSchema.find({ namespaceId, changedAt: mongoose.trusted({ $gte: since }) });
+    return rooms.map(mapDatabaseRoom);
 }
 
 export async function getRoomByID(roomID: string): Promise<Room> {
